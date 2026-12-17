@@ -529,153 +529,7 @@ spawnFault=nil;controls["Retry Cat Mech"]:Click();pump(350)
 assert(cat.enabled and not cat.working and #cat.toys==40,"Cat Mech did not recover after a spawn rejection")
 disable("Cat Mech")
 Window:SetVisible(true)
-assert(tabs["Car Suit"],"Car Suit tab is missing")
-hum.Jump=false
-local car=enable("Car Suit")
-assert(car.ready and #car.toys==23 and insidePlot(plot,root),"Car Suit did not build its twenty-three toys in the house")
-local carTractor,carSeat,carWheel,carHood
-local carCounts={}
-for _,entry in ipairs(car.toys)do
-    local toy=entry.toy;carCounts[toy.Name]=(carCounts[toy.Name]or 0)+1
-    assert(toy.SpawnedInPlot,"A car part was not spawned in the house")
-    if toy.Name=="TractorGreen"then
-        carTractor=toy;carSeat=toy:FindFirstChildWhichIsA("VehicleSeat",true)
-        for _,part in ipairs(toy:GetDescendants())do
-            if part:IsA("BasePart")then assert(not part.Anchored and not part.CanCollide,"Tractor was left frozen or its native impulses can fight the road controller")end
-        end
-    else
-        local part=toyRoot(toy)
-        assert(not part.CanCollide and not part.CanTouch,"Car shell collides with the tractor")
-        local marker=part:FindFirstChild("AirflowFunPosition").Attachment1.Parent
-        if marker.Name=="FunalityCarwheel"and carSeat.CFrame:PointToObjectSpace(marker.Position).Z<0 then carWheel=marker end
-        if marker.Name=="FunalityCarroof"then carHood=marker end
-    end
-end
-assert(carCounts.PalletLightBrown==18 and carCounts.GlassBoxGray==nil and carCounts.LadderLightBrown==nil and carCounts.RollerGrayPurple==4,"Wrong car body, spoiler or round wheel counts")
-assert(hum.SeatPart==carSeat and carSeat.MaxSpeed==65,"Car did not seat the driver in the tractor")
-assert(not carSeat:FindFirstChildWhichIsA("AlignPosition")and not carSeat:FindFirstChildWhichIsA("BodyVelocity"),"Car introduces a flight actuator instead of native driving")
-fireFrame(.05)
-local parkedCar=carSeat.CFrame
-assert(math.abs(parkedCar.Y-7)<.001,"Car does not use road height and round wheel radius for clearance")
-for _,entry in ipairs(car.toys)do
-    if entry.toy.Name=="RollerGrayPurple"then
-        local main=toyRoot(entry.toy)
-        local goal=main:FindFirstChild("AirflowFunPosition").Attachment1.Parent
-        local small=entry.toy:FindFirstChild("AuxiliaryWheel")
-        -- The part's local X is its round axle; the caster offset must face the center.
-                local inward=main.CFrame:VectorToWorldSpace(Vector3.new(-3,-2,0))
-        local center=carSeat.CFrame:PointToObjectSpace(main.Position)
-        local casterLocal=carSeat.CFrame:VectorToObjectSpace(inward)
-        assert(center.X*casterLocal.X<0,"Roller auxiliary wheels point out of the car")
-        local y=goal.Position.Y-4
-        assert(math.abs(y)<.001,"Visible car wheel is below the road")
-    end
-end
-Window:SetVisible(false)
-pressedKeys[Enum.KeyCode.W]=true
-for i=1,10 do fireFrame(.05)end
-assert((carSeat.Position-parkedCar.Position).Magnitude>1,"W does not drive the real tractor")
-local straight=carSeat.CFrame.LookVector
-pressedKeys[Enum.KeyCode.D]=true
-for i=1,10 do fireFrame(.05)end
-assert(straight:Dot(carSeat.CFrame.LookVector)<.999,"D does not steer the real tractor")
-controls["Car drift mode"]:SetValue(true)
-controls["Car drift grip"]:SetValue(.6)
-for i=1,20 do fireFrame(.05)end
-local driftStart=carSeat.Position
-fireFrame(.1)
-local lateralSlip=math.abs((carSeat.Position-driftStart):Dot(carSeat.CFrame.RightVector))
-assert(lateralSlip>.4,"Drift mode does not produce actual sideways motion")
-local brakeBinding
-for name,binding in pairs(carActions)do if name:find("funality.car.brake.",1,true)then brakeBinding=binding;break end end
-assert(brakeBinding and brakeBinding.priority>=3000,"Handbrake did not bind above Roblox jump")
-assert(brakeBinding.callback("brake",Enum.UserInputState.Begin)==Enum.ContextActionResult.Sink,"Space handbrake does not block seat ejection")
-for i=1,5 do fireFrame(.05)end
-assert(hum.SeatPart==carSeat,"Handbrake ejected the driver")
-brakeBinding.callback("brake",Enum.UserInputState.End)
-pressedKeys[Enum.KeyCode.D]=nil
-controls["Car drift mode"]:SetValue(false)
-controls["Car speed"]:SetValue(130)
-for i=1,60 do fireFrame(.05)end
-local highStart=carSeat.Position;fireFrame(.1)
-local highDistance=(carSeat.Position-highStart).Magnitude
-controls["Car speed"]:SetValue(20)
-for i=1,60 do fireFrame(.05)end
-local lowStart=carSeat.Position;fireFrame(.1)
-assert(highDistance>8 and highDistance>(carSeat.Position-lowStart).Magnitude*3,"Speed slider does not change actual road speed")
-controls["Car speed"]:SetValue(65)
-pressedKeys[Enum.KeyCode.D]=true
-for i=1,6 do fireFrame(.05)end
-local stillWheel=carWheel.CFrame
-fireFrame(.1)
-assert(stillWheel.LookVector:Dot(carWheel.CFrame.LookVector)<.999,"Car wheel spin did not update")
-pressedKeys[Enum.KeyCode.W]=nil;pressedKeys[Enum.KeyCode.D]=nil
-mockRoadVoid=true
-local safeCar=carSeat.CFrame
-pressedKeys[Enum.KeyCode.W]=true
-for i=1,10 do fireFrame(.05)end
-assert((carSeat.Position-safeCar.Position).Magnitude<.001,"Missing ground lets the car fall or drive into the void")
-mockRoadVoid=false;mockRoadWall=true
-for i=1,10 do fireFrame(.05)end
-assert((carSeat.Position-safeCar.Position).Magnitude<.001,"Car drives through a forward obstruction")
-mockRoadWall=false;pressedKeys[Enum.KeyCode.W]=nil
-Window:SetVisible(true)
-fireFrame(.05)
-assert((carSeat.Position-safeCar.Position).Magnitude<.001,"Opening the menu did not park the car")
-local counts={};local sections={}
-for _,part in ipairs(world:GetChildren())do
-    local kind=part.Name:match("^FunalityCar(.+)$")
-    if kind and part:IsA("BasePart")then
-        counts[kind]=(counts[kind]or 0)+1
-        local f=carSeat.CFrame:ToObjectSpace(part.CFrame)
-        if kind=="side"then
-            assert(math.abs(math.abs(f.X)-5.675)<.001 and math.abs(f.Y-3.975)<.001 and math.abs(f.UpVector.Y)<.001,"Box sides are not one pallet wide/high")
-        elseif kind=="roof"or kind=="floor"then
-            assert(math.abs(f.X)<.001,"Box has multiple pallet rows across its width")
-            assert(math.abs(f.Y-(kind=="roof"and 9.65 or -1.7))<.001,"Box roof height is inconsistent")
-            sections[string.format("%.3f",f.Z)]=true
-        elseif kind=="end"then
-            assert(math.abs(math.abs(f.Z)-22.7)<.001,"Box length is not four pallet edges")
-        end
-    end
-end
-assert(counts.floor==4 and counts.roof==4 and counts.side==8 and counts["end"]==2 and counts.wheel==4,"Box shell is not closed along all four sections")
-assert(not counts.glass and not counts.spoiler and not counts.hood,"Old sedan decorations remain in the base box")
-local sectionCount=0;for _ in pairs(sections)do sectionCount+=1 end
-assert(sectionCount==4,"Floor and roof do not span four pallet lengths")
-controls["Car drift mode"]:SetValue(true)
-controls["Car drift grip"]:SetValue(.9)
-controls["Car speed"]:SetValue(50);assert(carSeat.MaxSpeed==50,"Car speed setting did not reach the native seat")
-local beforeHeight=carHood.Position
-controls["Car body height"]:SetValue(2);fireFrame(0)
-assert((carHood.Position-beforeHeight-carSeat.CFrame.UpVector*2).Magnitude<.001,"Car body height did not update live")
-controls["Car body height"]:SetValue(0)
-controls["Exit Car"]:Click();hum.SeatPart=nil;carSeat.Occupant=nil;pump(20);fireFrame(.05)
-assert(car.enabled and #car.toys==23,"Exiting the car destroyed the construction")
-controls["Enter Car"]:Click();pump(20)
-assert(hum.SeatPart==carSeat,"Enter Car did not return to the tractor")
-local carBumper
-for _,entry in ipairs(car.toys)do if entry.toy.Name=="PalletLightBrown"then carBumper=entry.toy;break end end
-local carRepairHome=root.CFrame
-carBumper:Destroy();fireFrame(.1);pump(200);fireFrame(.05)
-assert(car.enabled and #car.toys==23 and not car.repairing and hum.SeatPart==carSeat,"Car repair failed or did not restore the driver")
-assert((root.Position-carRepairHome.Position).Magnitude<.001,"Car repair did not restore the player's position")
-local carConfiguration=Config:snapshot()
-controls["Car speed"]:SetValue(20)
-Config:apply(carConfiguration,true);pump(350)
-assert(car.enabled and car.ready and #car.toys==23 and controls["Car speed"].Value==50 and controls["Car drift mode"].Value==true and controls["Car drift grip"].Value==.9,"Car config did not restore and rebuild")
-disable("Car Suit")
-hum.SeatPart=nil;hum.Jump=false
-spawnFault="throw";controls["Enable Car Suit"]:SetValue(true);pump(100)
-assert(not car.enabled and not car.working and toyCount()==0,"Failed car build left a spawn lock or toys")
-spawnFault=nil;controls["Retry Car Suit"]:Click();pump(350)
-assert(car.enabled and not car.working and #car.toys==23,"Car Retry did not recover from spawn rejection")
-disable("Car Suit")
-hum.SeatPart=nil;hum.Jump=false
-controls["Car speed"]:SetValue(65)
-controls["Enable Car Suit"]:SetValue(true);pump(12)
-controls["Stop Car Suit"]:Click();pump(40)
-assert(not car.enabled and not car.working and #car.resources==0 and toyCount()==0,"Stopping a partly assembled car left a frozen tractor or toys")
+assert(not tabs["Car Suit"]and not controls["Enable Car Suit"],"Removed car remains in menu")
 local saturn=enable("Saturn")
 assert(#saturn.toys==42 and saturn.plot==plot and insidePlot(plot,root),"Saturn did not build 42 pallets in a house")
 fireFrame(.05)
@@ -735,20 +589,20 @@ enable("Tail")
 enable("Saturn")
 enable("UFO")
 enable("Cat Mech")
-enable("Car Suit")
+
 controls["Unload Script"]:Click()
 pump(30)
 assert(Unloaded and FakeAirflow.Unloaded and not FakeAirflow.ScreenGui.Parent,"Unload did not remove the menu")
 for _,ctx in ipairs(FunControllers)do
     assert(not ctx.enabled and #ctx.connections==0 and #ctx.resources==0 and #ctx.toys==0,"Unload leaked a feature")
 end
-assert(toyCount()==0 and #lifecycle==0 and next(carActions)==nil,"Unload left toys, handbrake actions or global handlers")
+assert(toyCount()==0 and #lifecycle==0,"Unload left toys or global handlers")
 assert(RuntimeEnvironment.__FUNALITY_RUNTIME==nil,"Unload left the active-runtime registration")
 assert(next(renderBindings)==nil and #FunCleanup==0 and services.UserInputService.MouseIconEnabled,"Unload did not restore the cursor")
 assert(not PointerState.editing and grabbingScript.Enabled and not playerGui:FindFirstChild("FunalityMouseEditor"),"Unload leaked the mouse editor or left grabbing disabled")
 controls["Enable Wings"]:SetValue(true);pump(10)
 assert(not controller("Wings").enabled and toyCount()==0,"A feature restarted after unload")
-print("PASS: closed 4x1x1 pallet Car Suit foundation, drift lateral inertia, Space handbrake, actual variable speed, road movement, steering, inward rollers, wheel clearance, void/obstacle stop, repair and config; Cat Mech construction, walking, crouch, jump, tail, lanterns, repair, config and retry; Tail and Kunai capacity; UFO hull, lamp, flight and parking; direct cursor drag and selection; movement arrows; Rotation rings; Done restores grabbing and pointer; Saturn pallet/sparkler/mixed rings and capacity; presets/configs; all existing feature and unload regression checks.")
+print("PASS: Car Suit removed; Cat Mech construction, walking, crouch, jump, tail, lanterns, repair, config and retry; Tail and Kunai capacity; UFO hull, lamp, flight and parking; direct cursor drag and selection; movement arrows; Rotation rings; Done restores grabbing and pointer; Saturn pallet/sparkler/mixed rings and capacity; presets/configs; all existing feature and unload regression checks.")
 `;
 const mock=fs.readFileSync('work/mock-json.luau','utf8')+'\n'+fs.readFileSync('work/mock-roblox.luau','utf8');
 const reboot=`

@@ -14,7 +14,7 @@ Output: `dist/funality.luau`. Run its full contents in the supported client envi
 
 ## Structure
 
-- `src/features/`: one file per feature; edit Car Suit in `car-suit.luau` without rewriting Wings, Tail, UFO, or Cat Mech.
+- `src/features/`: one file per feature; edit Tail in `tail.luau` without rewriting Wings, Tail, UFO, or Cat Mech.
 - `src/core/`: lifecycle, ownership, spawn queue, recovery, inventory, house helpers, configuration and cursor/editor input.
 - `vendor/airflow.luau`: original Airflow UI. Its MIT notice is preserved in the bundle.
 - `scripts/library-lifetime.cjs`: scoped cleanup and PlayerGui compatibility patches.

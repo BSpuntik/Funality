@@ -10,7 +10,7 @@ let payload='local FunalityBoot=...\n'+bundle+header+'\n';
 for(const name of plan.core){let code=read('src/core/'+name+'.luau');if(name==='fun-runtime')code=code.replace('local FunControllers = {}\n','');payload+=code;}
 for(const name of plan.features){
  const core=['editor-gizmo','config-ui'].includes(name);
- const label=({'wings':'Wings','spider':'Spider Legs','mech':'Mech Suit','coconut':'Coconut Forms','control-all':'Control All','firework-editor':'Firework Editor','tail':'Tail','cat-mech':'Cat Mech','car-suit':'Car Suit','ufo':'UFO','saturn':'Saturn','config-ui':'Configs'})[name];
+ const label=({'wings':'Wings','spider':'Spider Legs','mech':'Mech Suit','coconut':'Coconut Forms','control-all':'Control All','firework-editor':'Firework Editor','tail':'Tail','cat-mech':'Cat Mech','ufo':'UFO','saturn':'Saturn','config-ui':'Configs'})[name];
  if(label)payload+='\nif FunalityBoot then FunalityBoot:stage('+JSON.stringify(label)+')end\n';
  payload+=read('src/'+(core?'core':'features')+'/'+name+'.luau');
 }

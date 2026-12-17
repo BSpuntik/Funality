@@ -23,4 +23,4 @@ RuntimeEnvironment.__FUNALITY_RUNTIME=RuntimeIdentity
 if typeof(Airflow.ScreenGui)=="Instance"then
     table.insert(lifecycle,Airflow.ScreenGui.Destroying:Connect(unloadScript))
 end
-notify("funality","Car Suit, Cat Mech, Tail, UFO, Editor, Saturn and Configs are ready. Menu: M.")
+notify("funality","Cat Mech, Tail, UFO, Editor, Saturn and Configs are ready. Menu: M.")
