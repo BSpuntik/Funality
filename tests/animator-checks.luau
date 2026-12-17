@@ -1,4 +1,11 @@
 -- Timeline editing and physics adapters for the two animators.
+for _,fixtureCharacter in ipairs({char,targetCharacter})do
+    local fixtureRoot=fixtureCharacter:FindFirstChild("HumanoidRootPart")
+    for name,offset in pairs({Head=Vector3.new(0,1.5,0),["Left Leg"]=Vector3.new(-.5,-2,0),["Right Leg"]=Vector3.new(.5,-2,0)})do
+        if not fixtureCharacter:FindFirstChild(name)then local p=Instance.new("Part",fixtureCharacter);p.Name=name;p.CFrame=fixtureRoot.CFrame*CFrame.new(offset)end
+    end
+end
+
 assert(tabs["Item Animate"]and tabs["Player Animate"],"Animator tabs are missing")
 local rightArm=char:FindFirstChild("Right Arm")or Instance.new("Part",char);rightArm.Name="Right Arm"
 rightArm.CFrame=root.CFrame*CFrame.new(1.5,0,0)
@@ -149,6 +156,19 @@ root.CFrame=CFrame.new(0,3,0);torso.CFrame=root.CFrame;rightArm.CFrame=root.CFra
 controls["Figure player"]:SetDefault("TestPlayer")
 controls["Prepare and enable figure"]:Click();pump(200)
 assert(playerAnimator.enabled and hum:FindFirstChild("Ragdolled").Value and selfRagdollCalls>0,"Self figure did not request server ragdoll")
+local r6Driver=world:FindFirstChild("FunalityR6PoseDriver")
+assert(r6Driver and r6Driver:GetAttribute("AnimationState")=="idle","Self ragdoll has no independent R6 idle animation")
+local driverShoulder=r6Driver:FindFirstChild("Right Shoulder",true)
+assert(driverShoulder,"R6 animation driver has no shoulder motor")
+controls["Copy Anim"]:SetValue(true)
+controls["Player Animate frame"]:SetValue(0)
+driverShoulder.Transform=CFrame.Angles(0,0,.4)
+fireFrame(.05)
+assert(rightArm.CFrame.UpVector:Dot(root.CFrame.UpVector)<.99,"Self Copy Anim does not use evaluated R6 animation transforms")
+controls["Copy Anim"]:SetValue(false)
+fireFrame(.05)
+assert(rightArm.CFrame.UpVector:Dot(root.CFrame.UpVector)>.999,"Copy Anim off does not isolate a static arm from vanilla motion")
+controls["Copy Anim"]:SetValue(true)
 local supported=root.CFrame
 local floorHeight=math.max(2,hum.HipHeight+root.Size.Y*.5+2)
 root.CFrame=CFrame.new(0,-100,0);root.AssemblyLinearVelocity=Vector3.new(0,-200,0);fireFrame(.05)
@@ -157,6 +177,14 @@ Window:SetVisible(false);pressedKeys[Enum.KeyCode.W]=true
 for i=1,10 do fireFrame(.05)end
 pressedKeys[Enum.KeyCode.W]=nil
 assert((root.Position-supported.Position).Magnitude>2 and math.abs(root.Position.Y-floorHeight)<.001,"Self figure WASD does not move along the ground")
+assert(r6Driver:GetAttribute("AnimationState")=="walk","Self movement did not start the independent walk animation")
+local oldLook=root.CFrame.LookVector
+pressedKeys[Enum.KeyCode.D]=true
+for i=1,10 do fireFrame(.05)end
+pressedKeys[Enum.KeyCode.D]=nil
+assert(root.CFrame.LookVector:Dot(oldLook)<.5,"Moving sideways does not turn the R6 figure")
+fireFrame(.05)
+assert(r6Driver:GetAttribute("AnimationState")=="idle","Stopping does not return the R6 evaluator to idle")
 controls["Edit Player Animation"]:Click()
 assert(root.Anchored,"Figure editor did not freeze the player")
 local editPosition=root.CFrame
@@ -171,6 +199,19 @@ for i=1,15 do fireFrame(.1)end
 assert(selfRagdollCalls>callsBefore,"Self ragdoll expires without refresh")
 controls["Stop Player Animate"]:Click();pump(10)
 assert(not hum:FindFirstChild("Ragdolled").Value,"Stopping a self figure did not release its own ragdoll")
+assert(not world:FindFirstChild("FunalityR6PoseDriver"),"Stop leaked an R6 animation driver")
+rightMotor.Transform=CFrame.new()
+for _,name in ipairs({"Head","Right Arm","Left Arm","Right Leg","Left Leg"})do
+    char:FindFirstChild(name).CFrame=root.CFrame*CFrame.new(80,-20,80)
+end
+controls["Prepare and enable figure"]:Click();pump(200);fireFrame(.05)
+assert(playerAnimator.enabled,"A second self-figure enable failed")
+assert((root.CFrame:ToObjectSpace(rightArm.CFrame).Position-Vector3.new(1.5,0,0)).Magnitude<.001,"Second enable captured scattered limb positions instead of R6 bind pose")
+assert((root.CFrame:ToObjectSpace(char:FindFirstChild("Left Leg").CFrame).Position-Vector3.new(-.5,-2,0)).Magnitude<.001,"Second enable left the leg detached")
+local driverCount=0;for _,model in ipairs(world:GetChildren())do if model.Name=="FunalityR6PoseDriver"then driverCount+=1 end end
+assert(driverCount==1,"Repeated enable duplicated animation drivers")
+controls["Stop Player Animate"]:Click();pump(20)
+assert((root.CFrame:ToObjectSpace(rightArm.CFrame).Position-Vector3.new(1.5,0,0)).Magnitude<.001,"Stop restored a scattered ragdoll pose")
 mockFigurePrepareDenied=true
 controls["Prepare and enable figure"]:Click();pump(200)
 assert(not playerAnimator.enabled and not playerAnimator.working,"Server-rejected preparation left a running or stuck figure")
