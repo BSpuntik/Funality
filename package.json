@@ -1,0 +1,13 @@
+{
+  "name": "funality",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Modular funality source and reproducible standalone build",
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "test": "node scripts/test.cjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

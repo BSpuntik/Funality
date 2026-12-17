@@ -1,0 +1,27 @@
+{
+  "core": [
+    "geniter",
+    "fun-runtime",
+    "plots-runtime",
+    "capacity-runtime",
+    "holdable-runtime",
+    "model-geometry",
+    "house-flight",
+    "cursor"
+  ],
+  "features": [
+    "wings",
+    "spider",
+    "mech",
+    "coconut",
+    "control-all",
+    "editor-gizmo",
+    "firework-editor",
+    "tail",
+    "cat-mech",
+    "car-suit",
+    "ufo",
+    "saturn",
+    "config-ui"
+  ]
+}

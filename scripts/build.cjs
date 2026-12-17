@@ -1,0 +1,24 @@
+const fs=require('fs'),path=require('path');
+const {instrument}=require('./library-lifetime.cjs');
+const root=path.resolve(__dirname,'..');
+const read=p=>fs.readFileSync(path.join(root,p),'utf8').replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
+const plan=JSON.parse(read('modules.json'));
+const library=instrument(read('vendor/airflow.luau'));
+const bundle='--[[\n'+read('vendor/Airflow-LICENSE.txt')+'\n]]\nlocal BUNDLED_AIRFLOW=[====[\n'+library+'\n]====]\n';
+const header=read('src/core/fun-header.luau').replace('-- CONFIG_CORE',read('src/core/config-core.luau'));
+let payload='local FunalityBoot=...\n'+bundle+header+'\n';
+for(const name of plan.core){let code=read('src/core/'+name+'.luau');if(name==='fun-runtime')code=code.replace('local FunControllers = {}\n','');payload+=code;}
+for(const name of plan.features){
+ const core=['editor-gizmo','config-ui'].includes(name);
+ const label=({'wings':'Wings','spider':'Spider Legs','mech':'Mech Suit','coconut':'Coconut Forms','control-all':'Control All','firework-editor':'Firework Editor','tail':'Tail','cat-mech':'Cat Mech','car-suit':'Car Suit','ufo':'UFO','saturn':'Saturn','config-ui':'Configs'})[name];
+ if(label)payload+='\nif FunalityBoot then FunalityBoot:stage('+JSON.stringify(label)+')end\n';
+ payload+=read('src/'+(core?'core':'features')+'/'+name+'.luau');
+}
+payload+=read('src/core/finish.luau');
+if(payload.includes(']======]'))throw Error('Payload delimiter conflict');
+const output=read('src/startup.luau').replace('-- MAIN_PAYLOAD','local FUNALITY_MAIN=[======[\n'+payload+'\n]======]');
+fs.mkdirSync(path.join(root,'dist'),{recursive:true});fs.mkdirSync(path.join(root,'work'),{recursive:true});
+fs.writeFileSync(path.join(root,'dist/funality.luau'),output);
+fs.writeFileSync(path.join(root,'work/funality-main.luau'),payload);
+fs.writeFileSync(path.join(root,'work/funality-Airflow.luau'),library);
+console.log('Built dist/funality.luau ('+Buffer.byteLength(output)+' bytes)');
