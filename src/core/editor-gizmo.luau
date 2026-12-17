@@ -4,7 +4,7 @@ local function createEditorGizmo(api)
     local playerGui=LocalPlayer:WaitForChild("PlayerGui",5)
     assert(playerGui,"PlayerGui is unavailable for the mouse editor.")
     local gui=Instance.new("ScreenGui")
-    gui.Name="FunalityMouseEditor";gui.ResetOnSpawn=false;gui.IgnoreGuiInset=true;gui.DisplayOrder=10002
+    gui.Name=api.name or"FunalityMouseEditor";gui.ResetOnSpawn=false;gui.IgnoreGuiInset=true;gui.DisplayOrder=10002
     gui.Parent=playerGui
     local move=Instance.new("Handles")
     move.Name="Move";move.Style=Enum.HandlesStyle.Movement
@@ -30,6 +30,26 @@ local function createEditorGizmo(api)
     done.Name="Done"
     done.Size=UDim2.fromOffset(90,30);done.Position=UDim2.new(1,-96,0,4)
     done.BackgroundColor3=Color3.fromRGB(70,95,120);done.Text="Done";done.TextColor3=Color3.fromRGB(255,255,255);done.TextSize=14;done.Parent=hud
+    local timelineLabel
+    if api.timeline then
+        hud.Size=UDim2.fromOffset(420,76)
+        local timeline=api.timeline
+        timelineLabel=Instance.new("TextLabel",hud)
+        timelineLabel.Name="Timeline";timelineLabel.Position=UDim2.fromOffset(8,40);timelineLabel.Size=UDim2.fromOffset(180,30)
+        timelineLabel.BackgroundTransparency=1;timelineLabel.TextColor3=Color3.fromRGB(240,240,245);timelineLabel.TextSize=14
+        for i,spec in ipairs({{"Previous",-1},{"Next",1},{"Play",0}})do
+            local button=Instance.new("TextButton",hud);button.Name=spec[1];button.Text=spec[1]
+            button.Position=UDim2.fromOffset(190+(i-1)*74,42);button.Size=UDim2.fromOffset(70,28)
+            button.BackgroundColor3=Color3.fromRGB(55,55,65);button.TextColor3=Color3.fromRGB(245,245,245)
+            local connection=button.MouseButton1Click:Connect(function()
+                if spec[2]==0 then timeline.playing=not timeline.playing else
+                    timeline.playing=false;timeline.frame=math.clamp(math.floor(timeline.frame)+spec[2],0,timeline.frames)
+                end
+                timeline:show()
+            end)
+            table.insert(FunCleanup,function()connection:Disconnect()end)
+        end
+    end
     local editing,rotationMode,hovering=false,false,false
     local drag
     local blockedScript,oldScriptEnabled
@@ -53,12 +73,16 @@ local function createEditorGizmo(api)
         rotate.Visible=not not(ready and rotationMode)
         outline.Visible=not not ready
         hud.Visible=editing
+        if timelineLabel then timelineLabel.Text=string.format("Frame %.1f / %d",api.timeline.frame,api.timeline.frames)end
         mode.Text=rotationMode and"Rotation: ON"or"Rotation: OFF"
         for _,target in ipairs(api.targets())do target.part.CanQuery=editing end
     end
     function result:setEditing(value)
         value=value==true
+        if not value and not editing then self:refresh();return end
         if value and not api.ensureReady()then return end
+        if value and PointerState.editor and PointerState.editor~=self then PointerState.editor:setEditing(false)end
+        if value then PointerState.editor=self elseif PointerState.editor==self then PointerState.editor=nil end
         if value and not editing then
             local character=LocalPlayer.Character
             local script=character and character:FindFirstChild("GrabbingScript")

@@ -1,0 +1,156 @@
+do
+local tab=Window:DrawTab({Name="Player Animate",Icon="person-standing"})
+local main=tab:AddSection({Name="Physical figure",Position="left"})
+local ctx=Rig.new("Player Animate",main)
+local editor,gizmo
+local targetName=LocalPlayer.Name
+local bodyName="Right Arm"
+local figureOffset=Vector3.new(0,0,-8)
+local target,root,parts,bases,originals,sources
+local proxies={}
+local savedOwnerTimer=0
+local rotationToggle,copyToggle
+local allowed={Head=true,Torso=true,["Right Arm"]=true,["Left Arm"]=true,["Right Leg"]=true,["Left Leg"]=true,
+    UpperTorso=true,LowerTorso=true,RightUpperArm=true,RightLowerArm=true,RightHand=true,LeftUpperArm=true,LeftLowerArm=true,LeftHand=true,
+    RightUpperLeg=true,RightLowerLeg=true,RightFoot=true,LeftUpperLeg=true,LeftLowerLeg=true,LeftFoot=true}
+local function playerByName(name)for _,p in ipairs(Players:GetPlayers())do if p.Name==name then return p end end end
+local function ragdolled(character)
+    local hum=character and character:FindFirstChildOfClass("Humanoid")
+    local value=hum and hum:FindFirstChild("Ragdolled")or(character and character:FindFirstChild("Ragdolled"))
+    return value and value.Value==true
+end
+local function stop()ctx:stop();ctx:sync(false)end
+editor=newTimeline("Player Animate",tab,{
+    play=function()if not ctx.enabled then ctx.playRequested=true;ctx:start(ctx.builder);ctx:sync(true)end end,
+    stop=stop,
+    selected=function(t)if copyToggle and t then copyToggle:SetValue(t.copy==true)end end,
+    validate=function(t)assert(allowed[t.part],"Unknown player body part.")end,
+})
+local function basis()
+    local ownRoot=characterRoot()
+    if target==LocalPlayer then return root.CFrame end
+    assert(ownRoot,"Your character is missing.")
+    return ownRoot.CFrame*CFrame.new(figureOffset)
+end
+local function basePose(name)
+    local source=sources[name]
+    local ownRoot=characterRoot()
+    if source and source.Part0 and source.Part1 and ownRoot then
+        -- Animator pose read before the physical figure is moved.
+        local pose=source.Part0.CFrame*source.C0*source.Transform*source.C1:Inverse()
+        return ownRoot.CFrame:ToObjectSpace(pose)
+    end
+    if target~=LocalPlayer and ownRoot then
+        local ownPart=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild(name)
+        if ownPart then return ownRoot.CFrame:ToObjectSpace(ownPart.CFrame)end
+    end
+    return bases[name]
+end
+local function update(dt)
+    assert(target and target.Character and root and root.Parent,"Figure character was removed.")
+    assert(ragdolled(target.Character),"Figure is no longer ragdolled. Player Animate stopped and restored its changes.")
+    editor:tick(dt);savedOwnerTimer+=dt
+    if savedOwnerTimer>=.3 then
+        savedOwnerTimer=0
+        for _,part in pairs(parts)do if not isOwner(part)then askOwner(part,true)end end
+    end
+    local reference=basis()
+    if target~=LocalPlayer then
+        assert(isOwner(root),"Figure root ownership was lost.")
+        root.CFrame=reference;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
+    end
+    local poses={}
+    for name in pairs(parts)do poses[name]=basePose(name)end
+    local tracks={};for _,t in ipairs(editor.tracks)do tracks[t.part]=t end
+    for name,part in pairs(parts)do
+        assert(part.Parent and isOwner(part),"Figure ownership lost for "..name..". Retry after regaining ownership.")
+        local t=tracks[name]
+        local pose=poses[name]
+        if t then
+            pose=(t.copy and pose or bases[name])*editor:transform(editor:sample(t,editor.frame))
+        end
+        part.CFrame=reference*pose
+        part.AssemblyLinearVelocity=Vector3.zero;part.AssemblyAngularVelocity=Vector3.zero
+        if proxies[name]then proxies[name].CFrame=part.CFrame;proxies[name].Size=part.Size+Vector3.new(.2,.2,.2)end
+    end
+    if gizmo then gizmo:refresh()end
+end
+ctx.onStop=function()
+    editor.playing=false
+    if gizmo then gizmo:setEditing(false)end
+    if originals then for part,entry in pairs(originals)do
+        if part.Parent and isOwner(part)then part.CFrame=entry.frame;part.AssemblyLinearVelocity=entry.linear;part.AssemblyAngularVelocity=entry.angular end
+    end end
+    table.clear(proxies);parts=nil;bases=nil;originals=nil;sources=nil;target=nil;root=nil
+end
+ctx:bindToggle(main,function(gen)
+    target=playerByName(targetName);assert(target and target.Character,"Select an available player.")
+    assert(ragdolled(target.Character),"Figure Grab mode requires an already ragdolled player; it does not force ragdoll.")
+    root=target.Character:FindFirstChild("HumanoidRootPart")or target.Character:FindFirstChild("Torso")
+    assert(root,"Figure root is unavailable.")
+    parts={};bases={};originals={};sources={}
+    local character=target.Character
+    if target~=LocalPlayer then
+        ctx:claim(root,gen)
+        originals[root]={frame=root.CFrame,linear=root.AssemblyLinearVelocity,angular=root.AssemblyAngularVelocity}
+        ctx:property(root,"CanCollide",false);ctx:property(root,"Massless",true)
+    end
+    local reference=root.CFrame
+    local ownCharacter=LocalPlayer.Character
+    for _,joint in ipairs(ownCharacter and ownCharacter:GetDescendants()or{})do
+        if (joint:IsA("Motor6D")or joint:IsA("AnimationConstraint"))and joint.Part1 then sources[joint.Part1.Name]=joint end
+    end
+    for _,part in ipairs(character:GetChildren())do
+        if part:IsA("BasePart")and allowed[part.Name]then
+            ctx:claim(part,gen)
+            parts[part.Name]=part;bases[part.Name]=reference:ToObjectSpace(part.CFrame)
+            originals[part]={frame=part.CFrame,linear=part.AssemblyLinearVelocity,angular=part.AssemblyAngularVelocity}
+            ctx:property(part,"CanCollide",false);ctx:property(part,"Massless",true)
+            proxies[part.Name]=newRigTarget(ctx,"FunalityFigureProxy")
+        end
+    end
+    assert(next(parts),"No supported physical body parts were found.")
+    for _,t in ipairs(editor.tracks)do assert(parts[t.part],"Selected figure has no "..t.part)end
+    editor.playing=ctx.playRequested==true;ctx.playRequested=nil
+    update(0);ctx:step(RunService.PreSimulation,update)
+end)
+local function names()local n={};for _,p in ipairs(Players:GetPlayers())do table.insert(n,p.Name)end;table.sort(n);return n end
+local targets=main:AddDropdown({Name="Figure player",Values=names(),Default=LocalPlayer.Name,Multi=false,Persist=false,Callback=function(v)
+    if v~=targetName then stop();targetName=v end
+end})
+main:AddButton({Name="Refresh figure players",Callback=function()targets:SetValues(names())end})
+local bodyNames={};for name in pairs(allowed)do table.insert(bodyNames,name)end;table.sort(bodyNames)
+main:AddDropdown({Name="Figure body part",Values=bodyNames,Default="Right Arm",Multi=false,Persist=false,Callback=function(v)bodyName=v end})
+main:AddButton({Name="Animate selected body part",Callback=function()
+    for i,t in ipairs(editor.tracks)do if t.part==bodyName then editor.selected=i;editor:refresh();return end end
+    editor:add({label=bodyName,part=bodyName,copy=true,keys={{frame=0,pose={x=0,y=0,z=0,rx=0,ry=0,rz=0},ease="Linear"}}})
+end})
+copyToggle=main:AddToggle({Name="Copy Anim",Default=true,Persist=false,Callback=function(v)local t=editor:current();if t then t.copy=v end end})
+for _,axis in ipairs({"X","Y","Z"})do
+    local defaults={X=0,Y=0,Z=-8}
+    sectionSlider(main,"Figure offset "..axis,-50,50,defaults[axis],function(v)
+        figureOffset=Vector3.new(axis=="X"and v or figureOffset.X,axis=="Y"and v or figureOffset.Y,axis=="Z"and v or figureOffset.Z)
+    end,1)
+end
+gizmo=createEditorGizmo({timeline=editor,name="FunalityPlayerAnimator",
+    active=function()return ctx.enabled and not ctx.working end,
+    ensureReady=function()if not ctx.enabled or ctx.working then notify("Player Animate","Enable an owned ragdolled figure first.");return false end;editor.playing=false;return true end,
+    selection=function()local t=editor:current();return t and t.part,t and proxies[t.part]end,
+    targets=function()local t={};for name,part in pairs(proxies)do table.insert(t,{id=name,part=part})end;return t end,
+    select=function(name)
+        bodyName=name
+        for i,t in ipairs(editor.tracks)do if t.part==name then editor.selected=i;editor:refresh();return end end
+        editor:add({label=name,part=name,copy=true,keys={{frame=0,pose={x=0,y=0,z=0,rx=0,ry=0,rz=0},ease="Linear"}}})
+    end,
+    apply=function(name,world)
+        local t=editor:current();if not(t and bases and bases[name])then return end
+        local base=t.copy and basePose(name)or bases[name]
+        local frame=(basis()*base):ToObjectSpace(world);local x,y,z=frame:ToEulerAnglesXYZ()
+        editor:capture({x=math.clamp(frame.X,-100,100),y=math.clamp(frame.Y,-100,100),z=math.clamp(frame.Z,-100,100),rx=math.deg(x),ry=math.deg(y),rz=math.deg(z)})
+    end,
+    toggleRotation=function(v)rotationToggle:SetValue(v)end,
+})
+main:AddButton({Name="Edit Player Animation",Callback=function()gizmo:setEditing(not gizmo:isEditing())end})
+rotationToggle=main:AddToggle({Name="Player rotation gizmo",Default=false,Persist=false,Callback=function(v)gizmo:setRotation(v)end})
+main:AddParagraph({Name="Figure Grab animation",Content="Physical Figure Grab mode, not a local joint override. Requires a target already in ragdoll and server-granted ownership of its physical limbs. It does not force ragdoll. Add body-part tracks, scrub frames, edit poses and Play. Copy Anim layers a selected track over your current vanilla pose; parts without tracks follow your pose. Copy off uses the target's captured pose. Shared visibility relies on server physics ownership. Normal walking is unavailable while ragdolled. Stop restores part properties and the captured physical pose; recovery from ragdoll belongs to the game."})
+end

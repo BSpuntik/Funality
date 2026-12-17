@@ -1,0 +1,149 @@
+do
+local tab=Window:DrawTab({Name="Item Animate",Icon="key"})
+local main=tab:AddSection({Name="Item selection",Position="left"})
+local ctx=Rig.new("Item Animate",main);ctx.followOwnedSlots=true
+local editor,gizmo
+local slots={}
+local parsing=false
+local parseScript,parseScriptEnabled
+local function setParsing(value)
+    if value then
+        if PointerState.editor then PointerState.editor:setEditing(false)end
+        local char=LocalPlayer.Character;parseScript=char and char:FindFirstChild("GrabbingScript")
+        if parseScript then parseScriptEnabled=parseScript.Enabled;parseScript.Enabled=false end
+    elseif parseScript then
+        if parseScript.Parent then parseScript.Enabled=parseScriptEnabled end
+        parseScript=nil
+    end
+    if parsing or value then PointerState.editing=value;PointerState.camera=false;PointerState.changed:Fire()end
+    parsing=value
+end
+local toyName="NinjaKunai"
+local anchorName="Right Arm"
+local anchorList
+local input=game:GetService("UserInputService")
+local function anchor(name)
+    local char=LocalPlayer.Character
+    return char and(char:FindFirstChild(name)or(name=="Right Arm"and char:FindFirstChild("RightHand"))or(name=="Left Arm"and char:FindFirstChild("LeftHand")))
+end
+local function active()return ctx.enabled and not ctx.working end
+local function rebuild()
+    ctx:stop();ctx:start(ctx.builder);ctx:sync(true)
+end
+editor=newTimeline("Item Animate",tab,{
+    play=function()if not ctx.enabled then ctx.playRequested=true;ctx:start(ctx.builder);ctx:sync(true)end end,
+    stop=function()ctx:stop();ctx:sync(false)end,
+    selected=function(t)if anchorList and t then anchorList:SetDefault(t.anchor or"HumanoidRootPart")end end,
+    validate=function(t)assert(type(t.toy)=="string"and t.toy:match("^[%w_]+$")and type(t.anchor)=="string","Invalid item track.")end,
+})
+ctx.prepareToy=function(toy)
+    for _,part in ipairs(toy:GetDescendants())do
+        if part:IsA("BasePart")then ctx:property(part,"CanTouch",false)end
+        if part:IsA("WeldConstraint")and part.Name=="StickyWeld"then ctx:property(part,"Enabled",false)end
+    end
+end
+local rawTake=ctx.takeToy
+ctx.takeToy=function(self,name,gen,fresh,...)
+    local t=self.buildTrack
+    local toy=t and t.instance
+    if not fresh and toy and toy.Parent then
+        assert(not ToyUse[toy]or ToyUse[toy]==self,"The selected item is used by another feature.")
+        local part=toyRoot(toy);assert(part,"The selected item has no physical root.")
+        ToyUse[toy]=self
+        table.insert(self.toys,{toy=toy,created=false,frame=toy:GetPivot(),part=part,linear=part.AssemblyLinearVelocity,angular=part.AssemblyAngularVelocity})
+        self.prepareToy(toy);self:claim(part,gen)
+        return toy,part
+    end
+    return rawTake(self,name,gen,fresh,...)
+end
+local function update(dt)
+    editor:tick(dt)
+    for _,slot in ipairs(slots)do
+        local base=anchor(slot.track.anchor)
+        assert(base,"Anchor is missing: "..slot.track.anchor)
+        slot.part.CFrame=base.CFrame*editor:transform(editor:sample(slot.track,editor.frame))
+        if slot.controlled then slot.part.Size=slot.controlled.Size+Vector3.new(.3,.3,.3)end
+    end
+    ctx:followSlots(slots,dt)
+    if gizmo then gizmo:refresh()end
+end
+ctx.onStop=function()
+    setParsing(false);editor.playing=false;ctx.buildTrack=nil
+    if gizmo then gizmo:setEditing(false)end
+    table.clear(slots)
+end
+ctx:bindToggle(main,function(gen)
+    assert(#editor.tracks>0,"Parse an item or load a preset first.")
+    for _,t in ipairs(editor.tracks)do
+        assert(anchor(t.anchor),"Missing item anchor: "..t.anchor)
+        local slot={track=t,part=newRigTarget(ctx,"FunalityAnimatedItem"),building=true}
+        table.insert(slots,slot)
+    end
+    update(0);ctx:step(RunService.PreSimulation,update)
+    for i,slot in ipairs(slots)do
+        ctx.buildTrack=slot.track
+        ctx:statusText("attaching item "..i.."/"..#slots)
+        ctx:attach(slot,slot.track.toy,gen)
+        slot.building=false
+    end
+    ctx.buildTrack=nil;editor.playing=ctx.playRequested==true;ctx.playRequested=nil;ctx:watchSlots(slots)
+end)
+local function ownToy(part)
+    for _,folder in ipairs(ownedFolders())do
+        for _,toy in ipairs(folder:GetChildren())do if part==toy or part:IsDescendantOf(toy)then return toy end end
+    end
+end
+local function parse(part)
+    local toy=part and ownToy(part)
+    assert(toy,"Click a real item in your own toy inventory.")
+    assert(not ToyUse[toy],"This item belongs to an active feature; stop that feature first.")
+    for _,t in ipairs(editor.tracks)do assert(t.instance~=toy,"This item is already parsed.")end
+    local base=anchor(anchorName);assert(base,"Selected body anchor is missing.")
+    local root=toyRoot(toy);assert(root,"Selected item is still loading.")
+    local relative=base.CFrame:ToObjectSpace(root.CFrame)
+    local x,y,z=relative:ToEulerAnglesXYZ()
+    local p={x=relative.X,y=relative.Y,z=relative.Z,rx=math.deg(x),ry=math.deg(y),rz=math.deg(z)}
+    for _,v in pairs(p)do assert(math.abs(v)<=3600,"Item pose is invalid.")end
+    assert(math.max(math.abs(p.x),math.abs(p.y),math.abs(p.z))<=100,"Move within 100 studs of the selected item.")
+    editor:add({label=toy.Name,toy=toy.Name,anchor=anchorName,copy=false,instance=toy,keys={{frame=0,pose=p,ease="Linear"}}})
+    rebuild()
+end
+main:AddButton({Name="Parsing Item",Callback=function()
+    if gizmo then gizmo:setEditing(false)end
+    setParsing(true);Window:SetVisible(false);notify("Item Animate","Click one of your spawned toys. Escape cancels.")
+end})
+table.insert(lifecycle,input.InputBegan:Connect(function(key,processed)
+    if not parsing then return end
+    if key.KeyCode==Enum.KeyCode.Escape then setParsing(false);Window:SetVisible(true);return end
+    if processed or key.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+    setParsing(false)
+    local ok,err=pcall(parse,LocalPlayer:GetMouse().Target)
+    Window:SetVisible(true);if not ok then notify("Item Animate",tostring(err))end
+end))
+main:AddTextbox({Name="Animated toy name",Default="NinjaKunai",Finished=true,Persist=false,Callback=function(v)toyName=v end})
+main:AddButton({Name="Spawn and parse item",Callback=function()
+    if ctx.working then notify("Item Animate","Wait for the current attachment operation.");return end
+    if not toyName:match("^[%w_]+$")then notify("Item Animate","Enter an exact toy identifier.");return end
+    editor:add({label=toyName,toy=toyName,anchor=anchorName,copy=false,keys={{frame=0,pose={x=0,y=-1,z=0,rx=0,ry=0,rz=0},ease="Linear"}}})
+    rebuild()
+end})
+anchorList=main:AddDropdown({Name="Item anchor",Values={"HumanoidRootPart","Torso","Right Arm","Left Arm","Head","RightHand","LeftHand","UpperTorso"},Default="Right Arm",Multi=false,Persist=false,Callback=function(v)
+    anchorName=v;local t=editor:current();if t then t.anchor=v end
+end})
+local rotationToggle
+gizmo=createEditorGizmo({timeline=editor,name="FunalityItemAnimator",
+    active=active,ensureReady=function()if not active()then notify("Item Animate","Enable the animation and wait for its items.");return false end;editor.playing=false;return true end,
+    selection=function()local slot=slots[editor.selected];return editor.selected,slot and not slot.building and slot.part or nil end,
+    targets=function()local list={};for i,s in ipairs(slots)do if not s.building then table.insert(list,{id=i,part=s.part})end end;return list end,
+    select=function(i)editor.selected=i;editor:refresh()end,
+    apply=function(i,world)
+        editor.selected=i;local t=editor:current();local base=t and anchor(t.anchor);if not base then return end
+        local f=base.CFrame:ToObjectSpace(world);local x,y,z=f:ToEulerAnglesXYZ()
+        editor:capture({x=math.clamp(f.X,-100,100),y=math.clamp(f.Y,-100,100),z=math.clamp(f.Z,-100,100),rx=math.deg(x),ry=math.deg(y),rz=math.deg(z)})
+    end,
+    toggleRotation=function(v)rotationToggle:SetValue(v)end,
+})
+main:AddButton({Name="Edit Item Animation",Callback=function()gizmo:setEditing(not gizmo:isEditing())end})
+rotationToggle=main:AddToggle({Name="Item rotation gizmo",Default=false,Persist=false,Callback=function(v)gizmo:setRotation(v)end})
+main:AddParagraph({Name="Item animation workflow",Content="Parsing Item: close menu and click your existing toy; or enter an exact toy name and Spawn and parse item. Select a frame, move/rotate the proxy or enter XYZ/RXYZ: edits create keys automatically. Play interpolates all tracks; 0 to 360 rotation creates a full spin. Anchor Right Arm/RightHand to twirl a Kunai with the hand. Save preset stores the timeline; loading and enabling respawns missing toys. Parsed toys are returned on Stop; editor-created toys are deleted. Server ownership remains required for shared physics."})
+end

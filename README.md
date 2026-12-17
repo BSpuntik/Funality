@@ -39,3 +39,11 @@ A GitHub loader can download the single generated bundle, avoiding a separate HT
 Feature implementations were migrated from the current working funality build and the user-provided scripts. Airflow is credited in `vendor/Airflow-LICENSE.txt`. No blanket license is asserted for third-party feature code; confirm redistribution rights before publication.
 
 Generate a loader after the repository exists: `node scripts/loader.cjs OWNER/REPO COMMIT_SHA_OR_BRANCH`. It writes `dist/loader.luau` with the provided URL; no account or repository is guessed.
+
+## Animation editors
+
+Player Animate uses the Figure Grab physics approach from the supplied source. The chosen character must already be ragdolled (`Humanoid.Ragdolled` or character `Ragdolled`) and the server must grant ownership of the physical body parts. It does not force ragdoll. Add a body-part track, edit frames/XYZ/angles, and enable the figure. Copy Anim layers a track on your current avatar pose; disabling it uses the target's captured pose. This is a physical figure, not normal avatar walking. Server-side ownership policy controls what replicates.
+
+Item Animate can parse an existing owned toy with a click, or spawn one by its exact toy ID. Choose the body anchor (for example Right Arm or RightHand), scrub to a frame, and edit XYZ/RXYZ or use world gizmos. Numeric angles support complete turns such as 0 to 360 degrees. Play uses linear, smooth or step interpolation. World edit has Previous/Next/Play buttons and RMB camera rotation. Stop returns parsed toys to their initial pose and removes editor-created toys.
+
+Both editors save JSON presets in `funality/animations` when filesystem APIs exist, with session fallback otherwise. Their timelines are also included in full configs. A loaded item preset recreates missing toys on Enable/Play. Player presets require an available ragdolled target. Presets do not contain live Roblox instance references. New editors and old feature regressions are checked offline; live physics/visibility must be verified in the target place.

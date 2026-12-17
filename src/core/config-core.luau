@@ -4,6 +4,7 @@ local HttpService=game:GetService("HttpService")
 local savedData=RuntimeEnvironment.__FUNALITY_DATA
 if type(savedData)~="table"then savedData={configs={},editor={}};RuntimeEnvironment.__FUNALITY_DATA=savedData end
 savedData.configs=savedData.configs or {};savedData.editor=savedData.editor or {}
+savedData.animations=savedData.animations or {}
 local function filesystem(name)
     local value=RuntimeEnvironment[name]or getfenv()[name]
     return type(value)=="function"and value or nil
@@ -38,7 +39,7 @@ function Config:decode(text)
     return copyValue(HttpService:JSONDecode(text))
 end
 function Config:saveDocument(category,name,value)
-    assert(category=="configs"or category=="editor","Unknown document category.")
+    assert(category=="configs"or category=="editor"or category=="animations","Unknown document category.")
     name=safeName(name)
     local text=self:encode(value)
     local writer=filesystem("writefile")

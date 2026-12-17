@@ -63,7 +63,7 @@ local labels={}
 for _,object in ipairs(playerGui:GetDescendants())do
     if object.Text then labels[object.Text]=true end
 end
-assert(labels.funality and labels.Menu and labels.Tail and labels.UFO and labels["Cat Mech"]and not labels["Car Suit"],"Real Airflow did not create the feature menu")
+assert(labels.funality and labels.Menu and labels.Tail and labels.UFO and labels["Cat Mech"]and labels["Player Animate"]and labels["Item Animate"]and not labels["Car Suit"],"Real Airflow did not create the feature menu")
 local runtime=(getgenv or getfenv)().__FUNALITY_RUNTIME
 assert(runtime and runtime.Unload,"Full menu initialization did not finish")
 runtime.Unload()

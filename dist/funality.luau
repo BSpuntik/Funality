@@ -6449,6 +6449,7 @@ local HttpService=game:GetService("HttpService")
 local savedData=RuntimeEnvironment.__FUNALITY_DATA
 if type(savedData)~="table"then savedData={configs={},editor={}};RuntimeEnvironment.__FUNALITY_DATA=savedData end
 savedData.configs=savedData.configs or {};savedData.editor=savedData.editor or {}
+savedData.animations=savedData.animations or {}
 local function filesystem(name)
     local value=RuntimeEnvironment[name]or getfenv()[name]
     return type(value)=="function"and value or nil
@@ -6483,7 +6484,7 @@ function Config:decode(text)
     return copyValue(HttpService:JSONDecode(text))
 end
 function Config:saveDocument(category,name,value)
-    assert(category=="configs"or category=="editor","Unknown document category.")
+    assert(category=="configs"or category=="editor"or category=="animations","Unknown document category.")
     name=safeName(name)
     local text=self:encode(value)
     local writer=filesystem("writefile")
@@ -11072,7 +11073,7 @@ local function createEditorGizmo(api)
     local playerGui=LocalPlayer:WaitForChild("PlayerGui",5)
     assert(playerGui,"PlayerGui is unavailable for the mouse editor.")
     local gui=Instance.new("ScreenGui")
-    gui.Name="FunalityMouseEditor";gui.ResetOnSpawn=false;gui.IgnoreGuiInset=true;gui.DisplayOrder=10002
+    gui.Name=api.name or"FunalityMouseEditor";gui.ResetOnSpawn=false;gui.IgnoreGuiInset=true;gui.DisplayOrder=10002
     gui.Parent=playerGui
     local move=Instance.new("Handles")
     move.Name="Move";move.Style=Enum.HandlesStyle.Movement
@@ -11098,6 +11099,26 @@ local function createEditorGizmo(api)
     done.Name="Done"
     done.Size=UDim2.fromOffset(90,30);done.Position=UDim2.new(1,-96,0,4)
     done.BackgroundColor3=Color3.fromRGB(70,95,120);done.Text="Done";done.TextColor3=Color3.fromRGB(255,255,255);done.TextSize=14;done.Parent=hud
+    local timelineLabel
+    if api.timeline then
+        hud.Size=UDim2.fromOffset(420,76)
+        local timeline=api.timeline
+        timelineLabel=Instance.new("TextLabel",hud)
+        timelineLabel.Name="Timeline";timelineLabel.Position=UDim2.fromOffset(8,40);timelineLabel.Size=UDim2.fromOffset(180,30)
+        timelineLabel.BackgroundTransparency=1;timelineLabel.TextColor3=Color3.fromRGB(240,240,245);timelineLabel.TextSize=14
+        for i,spec in ipairs({{"Previous",-1},{"Next",1},{"Play",0}})do
+            local button=Instance.new("TextButton",hud);button.Name=spec[1];button.Text=spec[1]
+            button.Position=UDim2.fromOffset(190+(i-1)*74,42);button.Size=UDim2.fromOffset(70,28)
+            button.BackgroundColor3=Color3.fromRGB(55,55,65);button.TextColor3=Color3.fromRGB(245,245,245)
+            local connection=button.MouseButton1Click:Connect(function()
+                if spec[2]==0 then timeline.playing=not timeline.playing else
+                    timeline.playing=false;timeline.frame=math.clamp(math.floor(timeline.frame)+spec[2],0,timeline.frames)
+                end
+                timeline:show()
+            end)
+            table.insert(FunCleanup,function()connection:Disconnect()end)
+        end
+    end
     local editing,rotationMode,hovering=false,false,false
     local drag
     local blockedScript,oldScriptEnabled
@@ -11121,12 +11142,16 @@ local function createEditorGizmo(api)
         rotate.Visible=not not(ready and rotationMode)
         outline.Visible=not not ready
         hud.Visible=editing
+        if timelineLabel then timelineLabel.Text=string.format("Frame %.1f / %d",api.timeline.frame,api.timeline.frames)end
         mode.Text=rotationMode and"Rotation: ON"or"Rotation: OFF"
         for _,target in ipairs(api.targets())do target.part.CanQuery=editing end
     end
     function result:setEditing(value)
         value=value==true
+        if not value and not editing then self:refresh();return end
         if value and not api.ensureReady()then return end
+        if value and PointerState.editor and PointerState.editor~=self then PointerState.editor:setEditing(false)end
+        if value then PointerState.editor=self elseif PointerState.editor==self then PointerState.editor=nil end
         if value and not editing then
             local character=LocalPlayer.Character
             local script=character and character:FindFirstChild("GrabbingScript")
@@ -11226,6 +11251,486 @@ local function createEditorGizmo(api)
     end)
     result:refresh()
     return result
+end
+-- Shared keyframe editing, playback and preset persistence.
+local function newTimeline(title,tab,adapter)
+    local e={tracks={},selected=1,frame=0,fps=30,frames=60,playing=false,loop=true,speed=1}
+    local main=tab:AddSection({Name=title.." timeline",Position="left"})
+    local pose=tab:AddSection({Name=title.." pose",Position="right"})
+    local presets=tab:AddSection({Name=title.." presets",Position="right"})
+    e.main=main;e.poseSection=pose
+    local list,frameControl,lengthControl,fpsControl,speedControl,loopControl
+    local sync=false
+    local fields={"x","y","z","rx","ry","rz"}
+    local values={x=0,y=0,z=0,rx=0,ry=0,rz=0}
+    local controls={}
+    local presetName="animation"
+    local prefix=title.." "
+    local status=main:AddLabel("Frame 0 | stopped")
+    local function track()return e.tracks[e.selected]end
+    function e:sample(t,f)
+        local keys=t.keys or{}
+        if #keys==0 then return{x=0,y=0,z=0,rx=0,ry=0,rz=0}end
+        local a,b=keys[1],keys[#keys]
+        if f<=a.frame then return table.clone(a.pose)end
+        if f>=b.frame then return table.clone(b.pose)end
+        for i=2,#keys do if f<=keys[i].frame then a=keys[i-1];b=keys[i];break end end
+        local alpha=(f-a.frame)/math.max(1,b.frame-a.frame)
+        if a.ease=="Step"then alpha=0 elseif a.ease=="Smooth"then alpha=alpha*alpha*(3-2*alpha)end
+        local p={};for _,axis in ipairs(fields)do p[axis]=a.pose[axis]+(b.pose[axis]-a.pose[axis])*alpha end
+        return p
+    end
+    function e:transform(p)return CFrame.new(p.x,p.y,p.z)*CFrame.Angles(math.rad(p.rx),math.rad(p.ry),math.rad(p.rz))end
+    function e:current()return track()end
+    function e:show()
+        local t=track();sync=true
+        if t then
+            local p=self:sample(t,self.frame)
+            for _,axis in ipairs(fields)do values[axis]=p[axis];if controls[axis]then controls[axis]:SetValue(p[axis])end end
+        end
+        if frameControl then frameControl:SetValue(self.frame)end
+        sync=false
+        if adapter.selected then adapter.selected(t)end
+        status:Edit(string.format("Frame %.1f / %d | %s",self.frame,self.frames,self.playing and"playing"or"paused"))
+    end
+    function e:refresh()
+        local names={};for i,t in ipairs(self.tracks)do table.insert(names,i..": "..t.label)end
+        if #names==0 then names={"None"}end
+        self.selected=math.clamp(self.selected,1,math.max(1,#self.tracks))
+        list:SetValues(names);list:SetDefault(names[self.selected]or"None");self:show()
+    end
+    function e:add(t)
+        assert(#self.tracks<32,"At most 32 animation tracks are allowed.")
+        t.keys=t.keys or{{frame=0,pose=table.clone(values),ease="Linear"}}
+        table.insert(self.tracks,t);self.selected=#self.tracks;self:refresh()
+    end
+    function e:capture(p)
+        local t=track();if not t then return end
+        self.playing=false
+        local f=math.floor(self.frame+.5)
+        local key
+        for _,k in ipairs(t.keys)do if k.frame==f then key=k;break end end
+        if not key then assert(#t.keys<601,"Too many keys.");key={frame=f,ease="Linear"};table.insert(t.keys,key)end
+        key.pose=table.clone(p or values)
+        table.sort(t.keys,function(a,b)return a.frame<b.frame end)
+        self:show()
+    end
+    function e:tick(dt)
+        if self.playing then
+            self.frame+=dt*self.fps*self.speed
+            if self.frame>self.frames then
+                if self.loop then self.frame=self.frame%self.frames else self.frame=self.frames;self.playing=false end
+            end
+        end
+        status:Edit(string.format("Frame %.1f / %d | %s",self.frame,self.frames,self.playing and"playing"or"paused"))
+    end
+    list=main:AddDropdown({Name=prefix.."track",Values={"None"},Default="None",Multi=false,Persist=false,Callback=function(v)
+        local i=tonumber(tostring(v):match("^(%d+):"));if i then e.selected=i end
+        if not sync then e:show()end
+    end})
+    frameControl=main:AddSlider({Name=prefix.."frame",Min=0,Max=600,Default=0,Round=0,Persist=false,Callback=function(v)
+        if sync then return end;e.playing=false;e.frame=math.clamp(v,0,e.frames);e:show()
+    end})
+    lengthControl=sectionSlider(main,prefix.."last frame",1,600,60,function(v)
+        e.frames=math.floor(v);e.frame=math.min(e.frame,e.frames)
+    end)
+    fpsControl=sectionSlider(main,prefix.."FPS",1,60,30,function(v)e.fps=v end)
+    speedControl=sectionSlider(main,prefix.."play speed",.1,3,1,function(v)e.speed=v end,1)
+    loopControl=main:AddToggle({Name=prefix.."loop",Default=true,Callback=function(v)e.loop=v end})
+    main:AddButton({Name=prefix.."Play",Callback=function()
+        if #e.tracks==0 then notify(title,"Add or parse a track first.");return end
+        if adapter.play then adapter.play()end;e.playing=true
+    end})
+    main:AddButton({Name=prefix.."Pause",Callback=function()e.playing=false;e:show()end})
+    main:AddButton({Name=prefix.."Rewind",Callback=function()e.playing=false;e.frame=0;e:show()end})
+    main:AddButton({Name=prefix.."Add keyframe",Callback=function()e:capture()end})
+    main:AddButton({Name=prefix.."Delete keyframe",Callback=function()
+        local t=track();if not t then return end
+        for i=#t.keys,1,-1 do if t.keys[i].frame==math.floor(e.frame+.5)then table.remove(t.keys,i)end end;e:show()
+    end})
+    for _,step in ipairs({-1,1})do
+        main:AddButton({Name=prefix..(step<0 and"Previous frame"or"Next frame"),Callback=function()
+            e.playing=false;e.frame=math.clamp(math.floor(e.frame)+step,0,e.frames);e:show()
+        end})
+    end
+    main:AddDropdown({Name=prefix.."key easing",Values={"Linear","Smooth","Step"},Default="Linear",Multi=false,Persist=false,Callback=function(v)
+        local t=track();if t then for _,key in ipairs(t.keys)do if key.frame==math.floor(e.frame+.5)then key.ease=v end end end
+    end})
+    for _,axis in ipairs(fields)do
+        controls[axis]=pose:AddSlider({Name=prefix..axis:upper(),Min=axis:sub(1,1)=="r"and -3600 or -100,
+            Max=axis:sub(1,1)=="r"and 3600 or 100,Default=0,Round=1,Persist=false,Callback=function(v)
+                if sync then return end;values[axis]=v;e:capture(values)
+            end})
+    end
+    main:AddButton({Name=prefix.."Remove track",Callback=function()
+        if adapter.stop then adapter.stop()end
+        if track()then table.remove(e.tracks,e.selected)end;e:refresh()
+    end})
+    local function snapshot()
+        local tracks={}
+        for _,t in ipairs(e.tracks)do
+            local keys={};for _,key in ipairs(t.keys)do table.insert(keys,{frame=key.frame,ease=key.ease,pose=table.clone(key.pose)})end
+            table.insert(tracks,{label=t.label,part=t.part,toy=t.toy,anchor=t.anchor,copy=t.copy==true,keys=keys})
+        end
+        return{schema=1,kind=title,frames=e.frames,fps=e.fps,speed=e.speed,loop=e.loop,tracks=tracks}
+    end
+    local function validNumber(v,lo,hi)assert(type(v)=="number"and v==v and v>=lo and v<=hi,"Invalid animation number.")end
+    local function validate(data)
+        assert(type(data)=="table"and data.schema==1 and data.kind==title and type(data.tracks)=="table"and #data.tracks<=32,"Invalid animation preset.")
+        validNumber(data.frames,1,600);validNumber(data.fps,1,60);validNumber(data.speed,.1,3)
+        assert(type(data.loop)=="boolean","Invalid loop.")
+        for _,t in ipairs(data.tracks)do
+            assert(type(t.label)=="string"and #t.label<=100 and type(t.keys)=="table"and #t.keys<=601,"Invalid track.")
+            for _,field in ipairs({"part","toy","anchor"})do assert(t[field]==nil or(type(t[field])=="string"and #t[field]<=100),"Invalid track metadata.")end
+            assert(type(t.copy)=="boolean","Invalid Copy Anim.")
+            local last=-1
+            for _,key in ipairs(t.keys)do
+                validNumber(key.frame,0,600);assert(key.frame%1==0 and key.frame>last,"Keyframe order is invalid.");last=key.frame
+                assert(key.ease=="Linear"or key.ease=="Smooth"or key.ease=="Step","Invalid easing.")
+                assert(type(key.pose)=="table","Missing pose.")
+                for _,axis in ipairs(fields)do validNumber(key.pose[axis],axis:sub(1,1)=="r"and -3600 or -100,axis:sub(1,1)=="r"and 3600 or 100)end
+            end
+            if adapter.validate then adapter.validate(t)end
+        end
+    end
+    local function apply(data)
+        validate(data);if adapter.stop then adapter.stop()end
+        e.playing=false;e.frame=0;e.frames=data.frames;e.fps=data.fps;e.speed=data.speed;e.loop=data.loop
+        lengthControl:SetValue(data.frames);fpsControl:SetValue(data.fps);speedControl:SetValue(data.speed);loopControl:SetValue(data.loop)
+        e.tracks=data.tracks;e.selected=1;e:refresh()
+    end
+    e.snapshot=snapshot;e.apply=apply
+    Config:registerExtra(title.." timeline",{get=snapshot,set=apply,validate=validate})
+    local chosen=""
+    local function names()
+        local all={};for _,name in ipairs(Config:listDocuments("animations"))do if name:sub(1,#title+1)==title.."_"then table.insert(all,name)end end
+        return #all>0 and all or{"None"}
+    end
+    local choices=names();chosen=choices[1]
+    local presetList=presets:AddDropdown({Name=prefix.."preset",Values=choices,Default=choices[1],Multi=false,Persist=false,Callback=function(v)chosen=v end})
+    presets:AddTextbox({Name=prefix.."preset name",Default="animation",Finished=true,Persist=false,Callback=function(v)presetName=v end})
+    local function action(fn)local ok,err=pcall(fn);notify(title,ok and"Done"or tostring(err))end
+    presets:AddButton({Name=prefix.."Save preset",Callback=function()action(function()
+        local name=Config:saveDocument("animations",title.."_"..presetName,snapshot());presetList:SetValues(names());presetList:SetDefault(name)
+    end)end})
+    presets:AddButton({Name=prefix.."Load preset",Callback=function()action(function()apply(Config:readDocument("animations",chosen))end)end})
+    presets:AddButton({Name=prefix.."Delete preset",Callback=function()action(function()
+        Config:deleteDocument("animations",chosen);local n=names();presetList:SetValues(n);presetList:SetDefault(n[1])
+    end)end})
+    presets:AddButton({Name=prefix.."Export JSON",Callback=function()action(function()
+        assert(type(setclipboard)=="function","Clipboard is unavailable.");setclipboard(Config:encode(snapshot()))
+    end)end})
+    e:refresh()
+    return e
+end
+
+if FunalityBoot then FunalityBoot:stage("Player Animate")end
+do
+local tab=Window:DrawTab({Name="Player Animate",Icon="person-standing"})
+local main=tab:AddSection({Name="Physical figure",Position="left"})
+local ctx=Rig.new("Player Animate",main)
+local editor,gizmo
+local targetName=LocalPlayer.Name
+local bodyName="Right Arm"
+local figureOffset=Vector3.new(0,0,-8)
+local target,root,parts,bases,originals,sources
+local proxies={}
+local savedOwnerTimer=0
+local rotationToggle,copyToggle
+local allowed={Head=true,Torso=true,["Right Arm"]=true,["Left Arm"]=true,["Right Leg"]=true,["Left Leg"]=true,
+    UpperTorso=true,LowerTorso=true,RightUpperArm=true,RightLowerArm=true,RightHand=true,LeftUpperArm=true,LeftLowerArm=true,LeftHand=true,
+    RightUpperLeg=true,RightLowerLeg=true,RightFoot=true,LeftUpperLeg=true,LeftLowerLeg=true,LeftFoot=true}
+local function playerByName(name)for _,p in ipairs(Players:GetPlayers())do if p.Name==name then return p end end end
+local function ragdolled(character)
+    local hum=character and character:FindFirstChildOfClass("Humanoid")
+    local value=hum and hum:FindFirstChild("Ragdolled")or(character and character:FindFirstChild("Ragdolled"))
+    return value and value.Value==true
+end
+local function stop()ctx:stop();ctx:sync(false)end
+editor=newTimeline("Player Animate",tab,{
+    play=function()if not ctx.enabled then ctx.playRequested=true;ctx:start(ctx.builder);ctx:sync(true)end end,
+    stop=stop,
+    selected=function(t)if copyToggle and t then copyToggle:SetValue(t.copy==true)end end,
+    validate=function(t)assert(allowed[t.part],"Unknown player body part.")end,
+})
+local function basis()
+    local ownRoot=characterRoot()
+    if target==LocalPlayer then return root.CFrame end
+    assert(ownRoot,"Your character is missing.")
+    return ownRoot.CFrame*CFrame.new(figureOffset)
+end
+local function basePose(name)
+    local source=sources[name]
+    local ownRoot=characterRoot()
+    if source and source.Part0 and source.Part1 and ownRoot then
+        -- Animator pose read before the physical figure is moved.
+        local pose=source.Part0.CFrame*source.C0*source.Transform*source.C1:Inverse()
+        return ownRoot.CFrame:ToObjectSpace(pose)
+    end
+    if target~=LocalPlayer and ownRoot then
+        local ownPart=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild(name)
+        if ownPart then return ownRoot.CFrame:ToObjectSpace(ownPart.CFrame)end
+    end
+    return bases[name]
+end
+local function update(dt)
+    assert(target and target.Character and root and root.Parent,"Figure character was removed.")
+    assert(ragdolled(target.Character),"Figure is no longer ragdolled. Player Animate stopped and restored its changes.")
+    editor:tick(dt);savedOwnerTimer+=dt
+    if savedOwnerTimer>=.3 then
+        savedOwnerTimer=0
+        for _,part in pairs(parts)do if not isOwner(part)then askOwner(part,true)end end
+    end
+    local reference=basis()
+    if target~=LocalPlayer then
+        assert(isOwner(root),"Figure root ownership was lost.")
+        root.CFrame=reference;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
+    end
+    local poses={}
+    for name in pairs(parts)do poses[name]=basePose(name)end
+    local tracks={};for _,t in ipairs(editor.tracks)do tracks[t.part]=t end
+    for name,part in pairs(parts)do
+        assert(part.Parent and isOwner(part),"Figure ownership lost for "..name..". Retry after regaining ownership.")
+        local t=tracks[name]
+        local pose=poses[name]
+        if t then
+            pose=(t.copy and pose or bases[name])*editor:transform(editor:sample(t,editor.frame))
+        end
+        part.CFrame=reference*pose
+        part.AssemblyLinearVelocity=Vector3.zero;part.AssemblyAngularVelocity=Vector3.zero
+        if proxies[name]then proxies[name].CFrame=part.CFrame;proxies[name].Size=part.Size+Vector3.new(.2,.2,.2)end
+    end
+    if gizmo then gizmo:refresh()end
+end
+ctx.onStop=function()
+    editor.playing=false
+    if gizmo then gizmo:setEditing(false)end
+    if originals then for part,entry in pairs(originals)do
+        if part.Parent and isOwner(part)then part.CFrame=entry.frame;part.AssemblyLinearVelocity=entry.linear;part.AssemblyAngularVelocity=entry.angular end
+    end end
+    table.clear(proxies);parts=nil;bases=nil;originals=nil;sources=nil;target=nil;root=nil
+end
+ctx:bindToggle(main,function(gen)
+    target=playerByName(targetName);assert(target and target.Character,"Select an available player.")
+    assert(ragdolled(target.Character),"Figure Grab mode requires an already ragdolled player; it does not force ragdoll.")
+    root=target.Character:FindFirstChild("HumanoidRootPart")or target.Character:FindFirstChild("Torso")
+    assert(root,"Figure root is unavailable.")
+    parts={};bases={};originals={};sources={}
+    local character=target.Character
+    if target~=LocalPlayer then
+        ctx:claim(root,gen)
+        originals[root]={frame=root.CFrame,linear=root.AssemblyLinearVelocity,angular=root.AssemblyAngularVelocity}
+        ctx:property(root,"CanCollide",false);ctx:property(root,"Massless",true)
+    end
+    local reference=root.CFrame
+    local ownCharacter=LocalPlayer.Character
+    for _,joint in ipairs(ownCharacter and ownCharacter:GetDescendants()or{})do
+        if (joint:IsA("Motor6D")or joint:IsA("AnimationConstraint"))and joint.Part1 then sources[joint.Part1.Name]=joint end
+    end
+    for _,part in ipairs(character:GetChildren())do
+        if part:IsA("BasePart")and allowed[part.Name]then
+            ctx:claim(part,gen)
+            parts[part.Name]=part;bases[part.Name]=reference:ToObjectSpace(part.CFrame)
+            originals[part]={frame=part.CFrame,linear=part.AssemblyLinearVelocity,angular=part.AssemblyAngularVelocity}
+            ctx:property(part,"CanCollide",false);ctx:property(part,"Massless",true)
+            proxies[part.Name]=newRigTarget(ctx,"FunalityFigureProxy")
+        end
+    end
+    assert(next(parts),"No supported physical body parts were found.")
+    for _,t in ipairs(editor.tracks)do assert(parts[t.part],"Selected figure has no "..t.part)end
+    editor.playing=ctx.playRequested==true;ctx.playRequested=nil
+    update(0);ctx:step(RunService.PreSimulation,update)
+end)
+local function names()local n={};for _,p in ipairs(Players:GetPlayers())do table.insert(n,p.Name)end;table.sort(n);return n end
+local targets=main:AddDropdown({Name="Figure player",Values=names(),Default=LocalPlayer.Name,Multi=false,Persist=false,Callback=function(v)
+    if v~=targetName then stop();targetName=v end
+end})
+main:AddButton({Name="Refresh figure players",Callback=function()targets:SetValues(names())end})
+local bodyNames={};for name in pairs(allowed)do table.insert(bodyNames,name)end;table.sort(bodyNames)
+main:AddDropdown({Name="Figure body part",Values=bodyNames,Default="Right Arm",Multi=false,Persist=false,Callback=function(v)bodyName=v end})
+main:AddButton({Name="Animate selected body part",Callback=function()
+    for i,t in ipairs(editor.tracks)do if t.part==bodyName then editor.selected=i;editor:refresh();return end end
+    editor:add({label=bodyName,part=bodyName,copy=true,keys={{frame=0,pose={x=0,y=0,z=0,rx=0,ry=0,rz=0},ease="Linear"}}})
+end})
+copyToggle=main:AddToggle({Name="Copy Anim",Default=true,Persist=false,Callback=function(v)local t=editor:current();if t then t.copy=v end end})
+for _,axis in ipairs({"X","Y","Z"})do
+    local defaults={X=0,Y=0,Z=-8}
+    sectionSlider(main,"Figure offset "..axis,-50,50,defaults[axis],function(v)
+        figureOffset=Vector3.new(axis=="X"and v or figureOffset.X,axis=="Y"and v or figureOffset.Y,axis=="Z"and v or figureOffset.Z)
+    end,1)
+end
+gizmo=createEditorGizmo({timeline=editor,name="FunalityPlayerAnimator",
+    active=function()return ctx.enabled and not ctx.working end,
+    ensureReady=function()if not ctx.enabled or ctx.working then notify("Player Animate","Enable an owned ragdolled figure first.");return false end;editor.playing=false;return true end,
+    selection=function()local t=editor:current();return t and t.part,t and proxies[t.part]end,
+    targets=function()local t={};for name,part in pairs(proxies)do table.insert(t,{id=name,part=part})end;return t end,
+    select=function(name)
+        bodyName=name
+        for i,t in ipairs(editor.tracks)do if t.part==name then editor.selected=i;editor:refresh();return end end
+        editor:add({label=name,part=name,copy=true,keys={{frame=0,pose={x=0,y=0,z=0,rx=0,ry=0,rz=0},ease="Linear"}}})
+    end,
+    apply=function(name,world)
+        local t=editor:current();if not(t and bases and bases[name])then return end
+        local base=t.copy and basePose(name)or bases[name]
+        local frame=(basis()*base):ToObjectSpace(world);local x,y,z=frame:ToEulerAnglesXYZ()
+        editor:capture({x=math.clamp(frame.X,-100,100),y=math.clamp(frame.Y,-100,100),z=math.clamp(frame.Z,-100,100),rx=math.deg(x),ry=math.deg(y),rz=math.deg(z)})
+    end,
+    toggleRotation=function(v)rotationToggle:SetValue(v)end,
+})
+main:AddButton({Name="Edit Player Animation",Callback=function()gizmo:setEditing(not gizmo:isEditing())end})
+rotationToggle=main:AddToggle({Name="Player rotation gizmo",Default=false,Persist=false,Callback=function(v)gizmo:setRotation(v)end})
+main:AddParagraph({Name="Figure Grab animation",Content="Physical Figure Grab mode, not a local joint override. Requires a target already in ragdoll and server-granted ownership of its physical limbs. It does not force ragdoll. Add body-part tracks, scrub frames, edit poses and Play. Copy Anim layers a selected track over your current vanilla pose; parts without tracks follow your pose. Copy off uses the target's captured pose. Shared visibility relies on server physics ownership. Normal walking is unavailable while ragdolled. Stop restores part properties and the captured physical pose; recovery from ragdoll belongs to the game."})
+end
+
+if FunalityBoot then FunalityBoot:stage("Item Animate")end
+do
+local tab=Window:DrawTab({Name="Item Animate",Icon="key"})
+local main=tab:AddSection({Name="Item selection",Position="left"})
+local ctx=Rig.new("Item Animate",main);ctx.followOwnedSlots=true
+local editor,gizmo
+local slots={}
+local parsing=false
+local parseScript,parseScriptEnabled
+local function setParsing(value)
+    if value then
+        if PointerState.editor then PointerState.editor:setEditing(false)end
+        local char=LocalPlayer.Character;parseScript=char and char:FindFirstChild("GrabbingScript")
+        if parseScript then parseScriptEnabled=parseScript.Enabled;parseScript.Enabled=false end
+    elseif parseScript then
+        if parseScript.Parent then parseScript.Enabled=parseScriptEnabled end
+        parseScript=nil
+    end
+    if parsing or value then PointerState.editing=value;PointerState.camera=false;PointerState.changed:Fire()end
+    parsing=value
+end
+local toyName="NinjaKunai"
+local anchorName="Right Arm"
+local anchorList
+local input=game:GetService("UserInputService")
+local function anchor(name)
+    local char=LocalPlayer.Character
+    return char and(char:FindFirstChild(name)or(name=="Right Arm"and char:FindFirstChild("RightHand"))or(name=="Left Arm"and char:FindFirstChild("LeftHand")))
+end
+local function active()return ctx.enabled and not ctx.working end
+local function rebuild()
+    ctx:stop();ctx:start(ctx.builder);ctx:sync(true)
+end
+editor=newTimeline("Item Animate",tab,{
+    play=function()if not ctx.enabled then ctx.playRequested=true;ctx:start(ctx.builder);ctx:sync(true)end end,
+    stop=function()ctx:stop();ctx:sync(false)end,
+    selected=function(t)if anchorList and t then anchorList:SetDefault(t.anchor or"HumanoidRootPart")end end,
+    validate=function(t)assert(type(t.toy)=="string"and t.toy:match("^[%w_]+$")and type(t.anchor)=="string","Invalid item track.")end,
+})
+ctx.prepareToy=function(toy)
+    for _,part in ipairs(toy:GetDescendants())do
+        if part:IsA("BasePart")then ctx:property(part,"CanTouch",false)end
+        if part:IsA("WeldConstraint")and part.Name=="StickyWeld"then ctx:property(part,"Enabled",false)end
+    end
+end
+local rawTake=ctx.takeToy
+ctx.takeToy=function(self,name,gen,fresh,...)
+    local t=self.buildTrack
+    local toy=t and t.instance
+    if not fresh and toy and toy.Parent then
+        assert(not ToyUse[toy]or ToyUse[toy]==self,"The selected item is used by another feature.")
+        local part=toyRoot(toy);assert(part,"The selected item has no physical root.")
+        ToyUse[toy]=self
+        table.insert(self.toys,{toy=toy,created=false,frame=toy:GetPivot(),part=part,linear=part.AssemblyLinearVelocity,angular=part.AssemblyAngularVelocity})
+        self.prepareToy(toy);self:claim(part,gen)
+        return toy,part
+    end
+    return rawTake(self,name,gen,fresh,...)
+end
+local function update(dt)
+    editor:tick(dt)
+    for _,slot in ipairs(slots)do
+        local base=anchor(slot.track.anchor)
+        assert(base,"Anchor is missing: "..slot.track.anchor)
+        slot.part.CFrame=base.CFrame*editor:transform(editor:sample(slot.track,editor.frame))
+        if slot.controlled then slot.part.Size=slot.controlled.Size+Vector3.new(.3,.3,.3)end
+    end
+    ctx:followSlots(slots,dt)
+    if gizmo then gizmo:refresh()end
+end
+ctx.onStop=function()
+    setParsing(false);editor.playing=false;ctx.buildTrack=nil
+    if gizmo then gizmo:setEditing(false)end
+    table.clear(slots)
+end
+ctx:bindToggle(main,function(gen)
+    assert(#editor.tracks>0,"Parse an item or load a preset first.")
+    for _,t in ipairs(editor.tracks)do
+        assert(anchor(t.anchor),"Missing item anchor: "..t.anchor)
+        local slot={track=t,part=newRigTarget(ctx,"FunalityAnimatedItem"),building=true}
+        table.insert(slots,slot)
+    end
+    update(0);ctx:step(RunService.PreSimulation,update)
+    for i,slot in ipairs(slots)do
+        ctx.buildTrack=slot.track
+        ctx:statusText("attaching item "..i.."/"..#slots)
+        ctx:attach(slot,slot.track.toy,gen)
+        slot.building=false
+    end
+    ctx.buildTrack=nil;editor.playing=ctx.playRequested==true;ctx.playRequested=nil;ctx:watchSlots(slots)
+end)
+local function ownToy(part)
+    for _,folder in ipairs(ownedFolders())do
+        for _,toy in ipairs(folder:GetChildren())do if part==toy or part:IsDescendantOf(toy)then return toy end end
+    end
+end
+local function parse(part)
+    local toy=part and ownToy(part)
+    assert(toy,"Click a real item in your own toy inventory.")
+    assert(not ToyUse[toy],"This item belongs to an active feature; stop that feature first.")
+    for _,t in ipairs(editor.tracks)do assert(t.instance~=toy,"This item is already parsed.")end
+    local base=anchor(anchorName);assert(base,"Selected body anchor is missing.")
+    local root=toyRoot(toy);assert(root,"Selected item is still loading.")
+    local relative=base.CFrame:ToObjectSpace(root.CFrame)
+    local x,y,z=relative:ToEulerAnglesXYZ()
+    local p={x=relative.X,y=relative.Y,z=relative.Z,rx=math.deg(x),ry=math.deg(y),rz=math.deg(z)}
+    for _,v in pairs(p)do assert(math.abs(v)<=3600,"Item pose is invalid.")end
+    assert(math.max(math.abs(p.x),math.abs(p.y),math.abs(p.z))<=100,"Move within 100 studs of the selected item.")
+    editor:add({label=toy.Name,toy=toy.Name,anchor=anchorName,copy=false,instance=toy,keys={{frame=0,pose=p,ease="Linear"}}})
+    rebuild()
+end
+main:AddButton({Name="Parsing Item",Callback=function()
+    if gizmo then gizmo:setEditing(false)end
+    setParsing(true);Window:SetVisible(false);notify("Item Animate","Click one of your spawned toys. Escape cancels.")
+end})
+table.insert(lifecycle,input.InputBegan:Connect(function(key,processed)
+    if not parsing then return end
+    if key.KeyCode==Enum.KeyCode.Escape then setParsing(false);Window:SetVisible(true);return end
+    if processed or key.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+    setParsing(false)
+    local ok,err=pcall(parse,LocalPlayer:GetMouse().Target)
+    Window:SetVisible(true);if not ok then notify("Item Animate",tostring(err))end
+end))
+main:AddTextbox({Name="Animated toy name",Default="NinjaKunai",Finished=true,Persist=false,Callback=function(v)toyName=v end})
+main:AddButton({Name="Spawn and parse item",Callback=function()
+    if ctx.working then notify("Item Animate","Wait for the current attachment operation.");return end
+    if not toyName:match("^[%w_]+$")then notify("Item Animate","Enter an exact toy identifier.");return end
+    editor:add({label=toyName,toy=toyName,anchor=anchorName,copy=false,keys={{frame=0,pose={x=0,y=-1,z=0,rx=0,ry=0,rz=0},ease="Linear"}}})
+    rebuild()
+end})
+anchorList=main:AddDropdown({Name="Item anchor",Values={"HumanoidRootPart","Torso","Right Arm","Left Arm","Head","RightHand","LeftHand","UpperTorso"},Default="Right Arm",Multi=false,Persist=false,Callback=function(v)
+    anchorName=v;local t=editor:current();if t then t.anchor=v end
+end})
+local rotationToggle
+gizmo=createEditorGizmo({timeline=editor,name="FunalityItemAnimator",
+    active=active,ensureReady=function()if not active()then notify("Item Animate","Enable the animation and wait for its items.");return false end;editor.playing=false;return true end,
+    selection=function()local slot=slots[editor.selected];return editor.selected,slot and not slot.building and slot.part or nil end,
+    targets=function()local list={};for i,s in ipairs(slots)do if not s.building then table.insert(list,{id=i,part=s.part})end end;return list end,
+    select=function(i)editor.selected=i;editor:refresh()end,
+    apply=function(i,world)
+        editor.selected=i;local t=editor:current();local base=t and anchor(t.anchor);if not base then return end
+        local f=base.CFrame:ToObjectSpace(world);local x,y,z=f:ToEulerAnglesXYZ()
+        editor:capture({x=math.clamp(f.X,-100,100),y=math.clamp(f.Y,-100,100),z=math.clamp(f.Z,-100,100),rx=math.deg(x),ry=math.deg(y),rz=math.deg(z)})
+    end,
+    toggleRotation=function(v)rotationToggle:SetValue(v)end,
+})
+main:AddButton({Name="Edit Item Animation",Callback=function()gizmo:setEditing(not gizmo:isEditing())end})
+rotationToggle=main:AddToggle({Name="Item rotation gizmo",Default=false,Persist=false,Callback=function(v)gizmo:setRotation(v)end})
+main:AddParagraph({Name="Item animation workflow",Content="Parsing Item: close menu and click your existing toy; or enter an exact toy name and Spawn and parse item. Select a frame, move/rotate the proxy or enter XYZ/RXYZ: edits create keys automatically. Play interpolates all tracks; 0 to 360 rotation creates a full spin. Anchor Right Arm/RightHand to twirl a Kunai with the hand. Save preset stores the timeline; loading and enabling respawns missing toys. Parsed toys are returned on Stop; editor-created toys are deleted. Server ownership remains required for shared physics."})
 end
 
 if FunalityBoot then FunalityBoot:stage("Firework Editor")end
@@ -12249,7 +12754,7 @@ RuntimeEnvironment.__FUNALITY_RUNTIME=RuntimeIdentity
 if typeof(Airflow.ScreenGui)=="Instance"then
     table.insert(lifecycle,Airflow.ScreenGui.Destroying:Connect(unloadScript))
 end
-notify("funality","Cat Mech, Tail, UFO, Editor, Saturn and Configs are ready. Menu: M.")
+notify("funality","Player Animate, Item Animate and other features are ready. Menu: M.")
 
 ]======]
 local compiled,compileError=compiler(FUNALITY_MAIN,"funality.main")
