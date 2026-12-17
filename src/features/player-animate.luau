@@ -7,6 +7,10 @@ local targetName=LocalPlayer.Name
 local bodyName="Right Arm"
 local figureOffset=Vector3.new(0,0,-8)
 local target,root,parts,bases,originals,sources
+local captureRoot
+local selfFrame
+local figureWalkSpeed=16
+local input=game:GetService("UserInputService")
 local proxies={}
 local savedOwnerTimer=0
 local autoPrepare=true
@@ -93,6 +97,49 @@ local function basePose(name)
     end
     return bases[name]
 end
+local function stabilizeSelf(dt)
+    if target~=LocalPlayer then return end
+    selfFrame=selfFrame or root.CFrame
+    local desired=selfFrame.Position
+    if not PointerState.editing and Window.Toggle==false and not input:GetFocusedTextBox()then
+        local camera=Workspace.CurrentCamera
+        local move=Vector3.zero
+        if camera then
+            local look=Vector3.new(camera.CFrame.LookVector.X,0,camera.CFrame.LookVector.Z)
+            if look.Magnitude<.01 then look=Vector3.new(0,0,-1)else look=look.Unit end
+            local right=look:Cross(Vector3.yAxis)
+            if input:IsKeyDown(Enum.KeyCode.W)then move+=look end
+            if input:IsKeyDown(Enum.KeyCode.S)then move-=look end
+            if input:IsKeyDown(Enum.KeyCode.D)then move+=right end
+            if input:IsKeyDown(Enum.KeyCode.A)then move-=right end
+        end
+        local hum=target.Character:FindFirstChildOfClass("Humanoid")
+        if input.TouchEnabled and hum then move=hum.MoveDirection end
+        if move.Magnitude>1 then move=move.Unit end
+        desired+=move*figureWalkSpeed*dt
+    end
+    local ignore={target.Character}
+    for _,controller in ipairs(FunControllers)do
+        for _,entry in ipairs(controller.toys)do table.insert(ignore,entry.toy)end
+        for _,object in ipairs(controller.resources)do if typeof(object)=="Instance"then table.insert(ignore,object)end end
+    end
+    local params=RaycastParams.new();params.FilterType=Enum.RaycastFilterType.Exclude;params.FilterDescendantsInstances=ignore
+    params.IgnoreWater=true;params.RespectCanCollide=true
+    local floor=Workspace:Raycast(desired+Vector3.new(0,6,0),Vector3.new(0,-40,0),params)
+    if floor and floor.Normal.Y>.55 then
+        local hum=target.Character:FindFirstChildOfClass("Humanoid")
+        local r6=target.Character:FindFirstChild("Torso")~=nil
+        local clearance=(hum and hum.HipHeight or 0)+root.Size.Y*.5+(r6 and 2 or 0)
+        local height=floor.Position.Y+math.max(2,clearance)
+        if math.abs(height-selfFrame.Y)<=6 then
+            local direction=desired-selfFrame.Position
+            local wall=direction.Magnitude>.01 and Workspace:Raycast(selfFrame.Position,direction+direction.Unit*2,params)
+            if not wall or wall.Normal.Y>.55 then selfFrame=CFrame.new(desired.X,height,desired.Z)*selfFrame.Rotation end
+        end
+    end
+    -- Keep the physical root at the last supported pose even when no floor is found.
+    root.CFrame=selfFrame;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
+end
 local function update(dt)
     assert(target and target.Character and root and root.Parent,"Figure character was removed.")
     if startedSelfRagdoll then
@@ -102,6 +149,7 @@ local function update(dt)
         end
     end
     assert(ragdolled(target.Character),"Figure left ragdoll; use Retry to prepare it again.")
+    stabilizeSelf(dt)
     editor:tick(dt);savedOwnerTimer+=dt
     if savedOwnerTimer>=.3 then
         savedOwnerTimer=0
@@ -132,7 +180,10 @@ ctx.onStop=function()
     editor.playing=false
     if gizmo then gizmo:setEditing(false)end
     if originals then for part,entry in pairs(originals)do
-        if part.Parent and isOwner(part)then part.CFrame=entry.frame;part.AssemblyLinearVelocity=entry.linear;part.AssemblyAngularVelocity=entry.angular end
+        if part.Parent and isOwner(part)then
+            part.CFrame=target==LocalPlayer and selfFrame and captureRoot and(selfFrame*captureRoot:ToObjectSpace(entry.frame))or entry.frame
+            part.AssemblyLinearVelocity=Vector3.zero;part.AssemblyAngularVelocity=Vector3.zero
+        end
     end end
     if preparationHome and preparationCharacter==LocalPlayer.Character then
         local ownRoot=characterRoot();if ownRoot then ownRoot.CFrame=preparationHome;ownRoot.AssemblyLinearVelocity=Vector3.zero end
@@ -141,6 +192,10 @@ ctx.onStop=function()
     if startedSelfRagdoll and root and root.Parent then
         local remote=ragdollRemote();if remote then pcall(function()remote:FireServer(root,0)end)end
     end
+    if selfFrame and root and root.Parent and target==LocalPlayer then
+        root.CFrame=selfFrame;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
+    end
+    selfFrame=nil;captureRoot=nil
     startedSelfRagdoll=false;ragdollTimer=0
     table.clear(proxies);parts=nil;bases=nil;originals=nil;sources=nil;target=nil;root=nil
 end
@@ -148,7 +203,9 @@ ctx:bindToggle(main,function(gen)
     target=playerByName(targetName);assert(target and target.Character,"Select an available player.")
     root=target.Character:FindFirstChild("HumanoidRootPart")or target.Character:FindFirstChild("Torso")
     assert(root,"Figure root is unavailable.")
+    if target==LocalPlayer then selfFrame=root.CFrame end
     prepareFigure(gen)
+    if selfFrame then root.CFrame=selfFrame end
     parts={};bases={};originals={};sources={}
     local character=target.Character
     if target~=LocalPlayer then
@@ -156,7 +213,7 @@ ctx:bindToggle(main,function(gen)
         originals[root]={frame=root.CFrame,linear=root.AssemblyLinearVelocity,angular=root.AssemblyAngularVelocity}
         ctx:property(root,"CanCollide",false);ctx:property(root,"Massless",true)
     end
-    local reference=root.CFrame
+    local reference=root.CFrame;captureRoot=reference
     local ownCharacter=LocalPlayer.Character
     for _,joint in ipairs(ownCharacter and ownCharacter:GetDescendants()or{})do
         if (joint:IsA("Motor6D")or joint:IsA("AnimationConstraint"))and joint.Part1 then sources[joint.Part1.Name]=joint end
@@ -183,6 +240,7 @@ local function names()local n={};for _,p in ipairs(Players:GetPlayers())do table
 local targets=main:AddDropdown({Name="Figure player",Values=names(),Default=LocalPlayer.Name,Multi=false,Persist=false,Callback=function(v)
     if v~=targetName then stop();targetName=v end
 end})
+sectionSlider(main,"Figure movement speed",1,40,16,function(v)figureWalkSpeed=v end)
 main:AddToggle({Name="Auto prepare figure",Default=true,Callback=function(v)autoPrepare=v end})
 main:AddButton({Name="Prepare and enable figure",Callback=function()ctx:stop();ctx:start(ctx.builder);ctx:sync(true)end})
 main:AddButton({Name="Refresh figure players",Callback=function()targets:SetValues(names())end})
@@ -199,7 +257,7 @@ for _,axis in ipairs({"X","Y","Z"})do
         figureOffset=Vector3.new(axis=="X"and v or figureOffset.X,axis=="Y"and v or figureOffset.Y,axis=="Z"and v or figureOffset.Z)
     end,1)
 end
-gizmo=createEditorGizmo({timeline=editor,name="FunalityPlayerAnimator",
+gizmo=createEditorGizmo({freezeCharacter=true,timeline=editor,name="FunalityPlayerAnimator",
     active=function()return ctx.enabled and not ctx.working end,
     ensureReady=function()if not ctx.enabled or ctx.working then notify("Player Animate","Enable an owned ragdolled figure first.");return false end;editor.playing=false;return true end,
     selection=function()local t=editor:current();return t and t.part,t and proxies[t.part]end,
@@ -219,5 +277,5 @@ gizmo=createEditorGizmo({timeline=editor,name="FunalityPlayerAnimator",
 })
 main:AddButton({Name="Edit Player Animation",Callback=function()gizmo:setEditing(not gizmo:isEditing())end})
 rotationToggle=main:AddToggle({Name="Player rotation gizmo",Default=false,Persist=false,Callback=function(v)gizmo:setRotation(v)end})
-main:AddParagraph({Name="Figure Grab animation",Content="Physical Figure Grab mode, not a local joint override. Auto prepare figure requests self ragdoll through the game remote; for another player it runs a bounded ownership and pallet ragdoll preparation from the supplied source. The server must accept it. Stop releases self ragdoll started here. Add body-part tracks, scrub frames, edit poses and Play. Copy Anim layers a selected track over your current vanilla pose; parts without tracks follow your pose. Copy off uses the target's captured pose. Shared visibility relies on server physics ownership. Normal walking is unavailable while ragdolled. Stop restores part properties and the captured physical pose; recovery from ragdoll belongs to the game."})
+main:AddParagraph({Name="Figure Grab animation",Content="Physical Figure Grab mode, not a local joint override. Auto prepare figure requests self ragdoll through the game remote; for another player it runs a bounded ownership and pallet ragdoll preparation from the supplied source. The server must accept it. Stop releases self ragdoll started here. Add body-part tracks, scrub frames, edit poses and Play. Copy Anim layers a selected track over your current vanilla pose; parts without tracks follow your pose. Copy off uses the target's captured pose. Shared visibility relies on server physics ownership. Self figure uses ground-supported WASD movement while menu is closed; the editor freezes the character until Done. This is controlled physical movement while ragdolled. Stop restores part properties and the captured physical pose; recovery from ragdoll belongs to the game."})
 end

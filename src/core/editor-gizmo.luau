@@ -53,6 +53,16 @@ local function createEditorGizmo(api)
     local editing,rotationMode,hovering=false,false,false
     local drag
     local blockedScript,oldScriptEnabled
+    local freezeRoot,freezeFrame,freezeAnchored
+    local freezeConnection
+    local function releaseFreeze()
+        if freezeConnection then freezeConnection:Disconnect();freezeConnection=nil end
+        if freezeRoot and freezeRoot.Parent then
+            freezeRoot.Anchored=freezeAnchored
+            freezeRoot.AssemblyLinearVelocity=Vector3.zero;freezeRoot.AssemblyAngularVelocity=Vector3.zero
+        end
+        freezeRoot=nil;freezeFrame=nil
+    end
     local connections={}
     local result={}
     local function listen(signal,fn)
@@ -83,8 +93,20 @@ local function createEditorGizmo(api)
         if value and not api.ensureReady()then return end
         if value and PointerState.editor and PointerState.editor~=self then PointerState.editor:setEditing(false)end
         if value then PointerState.editor=self elseif PointerState.editor==self then PointerState.editor=nil end
+        if not value then releaseFreeze()end
         if value and not editing then
             local character=LocalPlayer.Character
+            if api.freezeCharacter then
+                freezeRoot=character and character:FindFirstChild("HumanoidRootPart")
+                if freezeRoot then
+                    freezeFrame=freezeRoot.CFrame;freezeAnchored=freezeRoot.Anchored;freezeRoot.Anchored=true
+                    freezeConnection=RunService.PreSimulation:Connect(function()
+                        if not freezeRoot or not freezeRoot.Parent or LocalPlayer.Character~=character then releaseFreeze();return end
+                        freezeRoot.Anchored=true;freezeRoot.CFrame=freezeFrame
+                        freezeRoot.AssemblyLinearVelocity=Vector3.zero;freezeRoot.AssemblyAngularVelocity=Vector3.zero
+                    end)
+                end
+            end
             local script=character and character:FindFirstChild("GrabbingScript")
             if script and script:IsA("LocalScript")then
                 blockedScript=script;oldScriptEnabled=script.Enabled;script.Enabled=false

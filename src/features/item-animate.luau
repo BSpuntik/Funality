@@ -36,11 +36,44 @@ editor=newTimeline("Item Animate",tab,{
     selected=function(t)if anchorList and t then anchorList:SetDefault(t.anchor or"HumanoidRootPart")end end,
     validate=function(t)assert(type(t.toy)=="string"and t.toy:match("^[%w_]+$")and type(t.anchor)=="string","Invalid item track.")end,
 })
-ctx.prepareToy=function(toy)
-    for _,part in ipairs(toy:GetDescendants())do
-        if part:IsA("BasePart")then ctx:property(part,"CanTouch",false)end
-        if part:IsA("WeldConstraint")and part.Name=="StickyWeld"then ctx:property(part,"Enabled",false)end
+local collisionPairs={}
+local function preparePart(part)
+    if not part:IsA("BasePart")then return end
+    ctx:property(part,"CanCollide",false);ctx:property(part,"CanTouch",false);ctx:property(part,"Massless",true)
+    local char=LocalPlayer.Character;if not char then return end
+    collisionPairs[part]=collisionPairs[part]or{}
+    for _,limb in ipairs(char:GetDescendants())do
+        if limb:IsA("BasePart")and not collisionPairs[part][limb]then
+            local constraint=ctx:resource(Instance.new("NoCollisionConstraint",part))
+            constraint.Name="FunalityAnimatorNoCollision";constraint.Part0=part;constraint.Part1=limb
+            collisionPairs[part][limb]=true
+        end
     end
+end
+ctx.prepareToy=function(toy)
+    local function prepare(object)
+        preparePart(object)
+        if object:IsA("BodyPosition")or object:IsA("BodyVelocity")then ctx:property(object,"MaxForce",Vector3.zero)
+        elseif object:IsA("BodyGyro")then ctx:property(object,"MaxTorque",Vector3.zero)
+        elseif object:IsA("BodyForce")or object:IsA("BodyThrust")then ctx:property(object,"Force",Vector3.zero)
+        elseif object:IsA("VectorForce")or object:IsA("LinearVelocity")or object:IsA("AngularVelocity")then ctx:property(object,"Enabled",false)end
+        if object:IsA("WeldConstraint")and object.Name=="StickyWeld"then ctx:property(object,"Enabled",false)end
+    end
+    for _,object in ipairs(toy:GetDescendants())do prepare(object)end
+    ctx:listen(toy.DescendantAdded,prepare)
+end
+local function detachAvatarLinks(toy)
+    local char=LocalPlayer.Character;if not char then return end
+    local function examine(joint)
+        local a,b
+        if joint:IsA("WeldConstraint")or joint:IsA("Weld")or joint:IsA("Motor6D")then a=joint.Part0;b=joint.Part1
+        elseif joint:IsA("RigidConstraint")then a=joint.Attachment0 and joint.Attachment0.Parent;b=joint.Attachment1 and joint.Attachment1.Parent end
+        if a and b and((a:IsDescendantOf(toy)and b:IsDescendantOf(char))or(b:IsDescendantOf(toy)and a:IsDescendantOf(char)))then
+            ctx:property(joint,"Enabled",false)
+        end
+    end
+    for _,joint in ipairs(toy:GetDescendants())do examine(joint)end
+    for _,joint in ipairs(char:GetDescendants())do examine(joint)end
 end
 local rawTake=ctx.takeToy
 ctx.takeToy=function(self,name,gen,fresh,...)
@@ -64,13 +97,32 @@ local function update(dt)
         slot.part.CFrame=base.CFrame*editor:transform(editor:sample(slot.track,editor.frame))
         if slot.controlled then slot.part.Size=slot.controlled.Size+Vector3.new(.3,.3,.3)end
     end
-    ctx:followSlots(slots,dt)
+    -- Item-only synchronization avoids angular/linear feed-forward flinging the avatar.
+    for _,slot in ipairs(slots)do
+        local part=slot.controlled
+        if part and part.Parent and slot.attachment and slot.attachment.Parent then
+            local owned=isOwner(part)
+            if slot.position then slot.position.Enabled=not owned end
+            if slot.orientation then slot.orientation.Enabled=not owned end
+            if owned then
+                detachAvatarLinks(slot.toy)
+                local goal=slot.part.CFrame*slot.target.CFrame*slot.attachment.CFrame:Inverse()
+                for piece,offset in pairs(slot.pieceOffsets or{})do
+                    if piece.Parent then
+                        preparePart(piece)
+                        piece.CFrame=goal*offset
+                        piece.AssemblyLinearVelocity=Vector3.zero;piece.AssemblyAngularVelocity=Vector3.zero
+                    end
+                end
+            end
+        end
+    end
     if gizmo then gizmo:refresh()end
 end
 ctx.onStop=function()
     setParsing(false);editor.playing=false;ctx.buildTrack=nil
     if gizmo then gizmo:setEditing(false)end
-    table.clear(slots)
+    table.clear(slots);table.clear(collisionPairs)
 end
 ctx:bindToggle(main,function(gen)
     assert(#editor.tracks>0,"Parse an item or load a preset first.")
@@ -88,6 +140,13 @@ ctx:bindToggle(main,function(gen)
         ctx.buildTrack=slot.track
         ctx:statusText("attaching item "..i.."/"..#slots)
         ctx:attach(slot,slot.track.toy,gen)
+        detachAvatarLinks(slot.toy)
+        slot.pieceOffsets={}
+        local function register(piece)
+            if piece:IsA("BasePart")then slot.pieceOffsets[piece]=slot.controlled.CFrame:ToObjectSpace(piece.CFrame);preparePart(piece)end
+        end
+        for _,piece in ipairs(slot.toy:GetDescendants())do register(piece)end
+        ctx:listen(slot.toy.DescendantAdded,register)
         slot.building=false
     end
     ctx.buildTrack=nil;editor.playing=ctx.playRequested==true;ctx.playRequested=nil;ctx:watchSlots(slots)
@@ -186,7 +245,7 @@ anchorList=main:AddDropdown({Name="Item anchor",Values={"HumanoidRootPart","Tors
     anchorName=v;local t=editor:current();if t then t.anchor=v end
 end})
 local rotationToggle
-gizmo=createEditorGizmo({timeline=editor,name="FunalityItemAnimator",
+gizmo=createEditorGizmo({freezeCharacter=true,timeline=editor,name="FunalityItemAnimator",
     active=active,ensureReady=function()if not active()then notify("Item Animate","Enable the animation and wait for its items.");return false end;editor.playing=false;return true end,
     selection=function()local slot=slots[editor.selected];return editor.selected,slot and not slot.building and slot.part or nil end,
     targets=function()local list={};for i,s in ipairs(slots)do if not s.building then table.insert(list,{id=i,part=s.part})end end;return list end,
@@ -200,5 +259,5 @@ gizmo=createEditorGizmo({timeline=editor,name="FunalityItemAnimator",
 })
 main:AddButton({Name="Edit Item Animation",Callback=function()gizmo:setEditing(not gizmo:isEditing())end})
 rotationToggle=main:AddToggle({Name="Item rotation gizmo",Default=false,Persist=false,Callback=function(v)gizmo:setRotation(v)end})
-main:AddParagraph({Name="Item animation workflow",Content="Hold a toy first, then press Parsing Item: the active grab is released and the same toy is animated. Pick Item with mouse is an optional alternative. Spawn and parse item creates a toy by its exact name. Select a frame, move/rotate the proxy or enter XYZ/RXYZ: edits create keys automatically. Play interpolates all tracks; 0 to 360 rotation creates a full spin. Anchor Right Arm/RightHand to twirl a Kunai with the hand. Save preset stores the timeline; loading and enabling respawns missing toys. Parsed toys are returned on Stop; editor-created toys are deleted. Server ownership remains required for shared physics."})
+main:AddParagraph({Name="Item animation workflow",Content="Hold a toy first, then press Parsing Item: the active grab is released and the same toy is animated. Pick Item with mouse is an optional alternative. Spawn and parse item creates a toy by its exact name. Edit freezes your character until Done/Stop; item parts cannot collide with your avatar. Select a frame, move/rotate the proxy or enter XYZ/RXYZ: edits create keys automatically. Play interpolates all tracks; 0 to 360 rotation creates a full spin. Anchor Right Arm/RightHand to twirl a Kunai with the hand. Save preset stores the timeline; loading and enabling respawns missing toys. Parsed toys are returned on Stop; editor-created toys are deleted. Server ownership remains required for shared physics."})
 end

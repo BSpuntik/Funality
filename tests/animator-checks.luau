@@ -19,6 +19,21 @@ local animPart=toyRoot(itemAnimator.toys[1].toy)
 assert(animPart.CFrame.UpVector:Dot(rightArm.CFrame.UpVector)<-.99,"Item keyframe interpolation did not pass through a half turn")
 controls["Edit Item Animation"]:Click()
 assert(PointerState.editing and playerGui:FindFirstChild("FunalityItemAnimator"),"Item gizmo did not open")
+assert(root.Anchored,"Item Edit did not freeze the character")
+local frozenPosition=root.CFrame
+root.CFrame=root.CFrame*CFrame.new(8,-5,2);fireFrame(.05)
+assert((root.Position-frozenPosition.Position).Magnitude<.001,"Frozen editor character can drift or fall")
+local animatedToy=itemAnimator.toys[1].toy
+local streamedPart=Instance.new("Part");streamedPart.CFrame=toyRoot(animatedToy).CFrame*CFrame.new(0,1,0);streamedPart.Parent=animatedToy
+assert(not streamedPart.CanCollide and not streamedPart.CanTouch and streamedPart.Massless,"Late item parts can collide with the avatar")
+local ncc=streamedPart:FindFirstChildWhichIsA("NoCollisionConstraint")
+assert(ncc and ncc.Part1:IsDescendantOf(char),"Late item parts have no explicit avatar collision exclusion")
+local externalJoint=Instance.new("WeldConstraint",rightArm);externalJoint.Part0=rightArm;externalJoint.Part1=toyRoot(animatedToy);externalJoint.Enabled=true
+fireFrame(.05)
+assert(externalJoint.Enabled==false,"An item-to-avatar weld can fling the player")
+streamedPart.CanCollide=true;toyRoot(animatedToy).AssemblyLinearVelocity=Vector3.new(100,50,100)
+fireFrame(.05)
+assert(not streamedPart.CanCollide and toyRoot(animatedToy).AssemblyLinearVelocity.Magnitude==0 and toyRoot(animatedToy).AssemblyAngularVelocity.Magnitude==0,"Item collision/velocity corrections are not maintained")
 local itemGizmo=playerGui:FindFirstChild("FunalityItemAnimator")
 local beforeToolbar=Config.extras["Item Animate timeline"].get()
 itemGizmo.Toolbar.Next.MouseButton1Click:Fire()
@@ -29,6 +44,7 @@ itemGizmo.Move.MouseDrag:Fire(Enum.NormalId.Top,2)
 itemGizmo.Move.MouseButton1Up:Fire()
 assert(#Config.extras["Item Animate timeline"].get().tracks[1].keys==3,"Moving the item gizmo did not create a key at the scrubbed frame")
 itemGizmo.Toolbar.Done.MouseButton1Click:Fire()
+assert(not root.Anchored,"Done left the editor character frozen")
 controls["Item Animate preset name"]:SetValue("kunai_spin")
 controls["Item Animate Save preset"]:Click()
 assert(mockFiles["funality/animations/cfg_Item Animate_kunai_spin.json"],"Animated item preset was not written")
@@ -101,9 +117,27 @@ targetRagdoll.Value=false
 controls["Prepare and enable figure"]:Click();pump(200)
 assert(playerAnimator.enabled and targetRagdoll.Value,"Automatic pallet preparation did not start a standing target")
 controls["Stop Player Animate"]:Click();pump(10)
+root.CFrame=CFrame.new(0,3,0);torso.CFrame=root.CFrame;rightArm.CFrame=root.CFrame*CFrame.new(1.5,0,0);leftArm.CFrame=root.CFrame*CFrame.new(-1.5,0,0)
 controls["Figure player"]:SetDefault("TestPlayer")
 controls["Prepare and enable figure"]:Click();pump(200)
 assert(playerAnimator.enabled and hum:FindFirstChild("Ragdolled").Value and selfRagdollCalls>0,"Self figure did not request server ragdoll")
+local supported=root.CFrame
+local floorHeight=math.max(2,hum.HipHeight+root.Size.Y*.5+2)
+root.CFrame=CFrame.new(0,-100,0);root.AssemblyLinearVelocity=Vector3.new(0,-200,0);fireFrame(.05)
+assert(math.abs(root.Position.Y-floorHeight)<.001 and root.AssemblyLinearVelocity.Magnitude==0,"Self figure falls through the floor")
+Window:SetVisible(false);pressedKeys[Enum.KeyCode.W]=true
+for i=1,10 do fireFrame(.05)end
+pressedKeys[Enum.KeyCode.W]=nil
+assert((root.Position-supported.Position).Magnitude>2 and math.abs(root.Position.Y-floorHeight)<.001,"Self figure WASD does not move along the ground")
+controls["Edit Player Animation"]:Click()
+assert(root.Anchored,"Figure editor did not freeze the player")
+local editPosition=root.CFrame
+pressedKeys[Enum.KeyCode.W]=true
+for i=1,5 do fireFrame(.05)end
+pressedKeys[Enum.KeyCode.W]=nil
+assert((root.Position-editPosition.Position).Magnitude<.001,"Figure movement continues during editing")
+playerGui:FindFirstChild("FunalityPlayerAnimator").Toolbar.Done.MouseButton1Click:Fire()
+assert(not root.Anchored,"Figure editor did not release its freeze")
 local callsBefore=selfRagdollCalls
 for i=1,15 do fireFrame(.1)end
 assert(selfRagdollCalls>callsBefore,"Self ragdoll expires without refresh")
