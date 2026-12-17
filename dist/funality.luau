@@ -3900,7 +3900,7 @@ function Airflow:Elements(element : Frame,OnChange : BindableEvent , windowConfi
 
 			local NameScale = TextService:GetTextSize(PText.Text,PText.TextSize,PText.Font,Vector2.new(math.huge,math.huge));
 
-			local MaxSize = (200 - NameScale.X) + DropdownFrame.AbsoluteSize.X / 10;
+			local MaxSize = math.max(75, (200 - NameScale.X) + math.max(0, DropdownFrame.AbsoluteSize.X) / 10);
 
 			if Value then
 				local TargetScale = (scale.X > LongestSize and scale.X) or LongestSize;

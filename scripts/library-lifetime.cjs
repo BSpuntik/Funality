@@ -94,6 +94,10 @@ local task=setmetatable({
 },{__index=RealTask})
 `;
   code=prelude+code;
+  const dropdownWidth='local MaxSize = (200 - NameScale.X) + DropdownFrame.AbsoluteSize.X / 10;';
+  if(!code.includes(dropdownWidth))throw Error('Missing Airflow dropdown width calculation');
+  code=code.replace(dropdownWidth,'local MaxSize = math.max(75, (200 - NameScale.X) + math.max(0, DropdownFrame.AbsoluteSize.X) / 10);');
+
   code=code.replace('Airflow:Blur(WindowFrame);','local blurReady,blurError=pcall(function()Airflow:Blur(WindowFrame)end)\n\tif not blurReady then warn("funality: optional menu blur disabled: "..tostring(blurError))end');
   code=code.replace('local AirflowWindow = Instance.new("ScreenGui")','local AirflowWindow = Instance.new("ScreenGui")\n\tResponse.Root=AirflowWindow\n\tResponse.VisibilityChanged=Instance.new("BindableEvent",AirflowWindow)');
   code=code.replace('local ToggleWindow = function(value)','local ToggleWindow = function(value)\n\t\tResponse.Toggle=value\n\t\tResponse.VisibilityChanged:Fire(value)');

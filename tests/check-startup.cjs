@@ -34,7 +34,7 @@ UDim2.fromOffset=function(x,y)return UDim2.new(0,x,0,y)end
 local createInstance=Instance.new
 Instance.new=function(...)
     local object=createInstance(...)
-    object.AbsoluteSize=Vector2.new(800,600);object.AbsolutePosition=Vector2.new(0,0)
+    object.AbsoluteSize=Vector2.new(0,0);object.AbsolutePosition=Vector2.new(0,0)
     object.AbsoluteContentSize=Vector2.new(200,100)
     object.InputChanged=signal();object.InputEnded=signal();object.Changed=signal()
     object.Focused=signal();object.FocusLost=signal()
