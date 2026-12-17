@@ -9,6 +9,10 @@ local figureOffset=Vector3.new(0,0,-8)
 local target,root,parts,bases,originals,sources
 local proxies={}
 local savedOwnerTimer=0
+local autoPrepare=true
+local startedSelfRagdoll=false
+local ragdollTimer=0
+local preparationHome,preparationCharacter
 local rotationToggle,copyToggle
 local allowed={Head=true,Torso=true,["Right Arm"]=true,["Left Arm"]=true,["Right Leg"]=true,["Left Leg"]=true,
     UpperTorso=true,LowerTorso=true,RightUpperArm=true,RightLowerArm=true,RightHand=true,LeftUpperArm=true,LeftLowerArm=true,LeftHand=true,
@@ -18,6 +22,49 @@ local function ragdolled(character)
     local hum=character and character:FindFirstChildOfClass("Humanoid")
     local value=hum and hum:FindFirstChild("Ragdolled")or(character and character:FindFirstChild("Ragdolled"))
     return value and value.Value==true
+end
+local function ragdollRemote()
+    local events=ReplicatedStorage:FindFirstChild("CharacterEvents")
+    return events and events:FindFirstChild("RagdollRemote")
+end
+local function prepareFigure(gen)
+    if ragdolled(target.Character)then return end
+    assert(autoPrepare,"Figure is standing. Enable Auto prepare figure or ragdoll it in-game first.")
+    local char=target.Character
+    local torso=char:FindFirstChild("Torso")or char:FindFirstChild("UpperTorso")or root
+    ctx:statusText("preparing ragdoll and ownership")
+    if target==LocalPlayer then
+        local remote=ragdollRemote();assert(remote,"CharacterEvents.RagdollRemote is unavailable in this place.")
+        remote:FireServer(root,3);startedSelfRagdoll=true
+        local deadline=os.clock()+3
+        repeat task.wait(.1);ctx:check(gen)until ragdolled(char)or os.clock()>deadline
+        assert(ragdolled(char),"The server did not accept self ragdoll. Check anti-ragdoll settings and Retry.")
+        return
+    end
+    local ownRoot=characterRoot();assert(ownRoot,"Your character is missing.")
+    preparationHome=ownRoot.CFrame;preparationCharacter=LocalPlayer.Character
+    if (torso.Position-ownRoot.Position).Magnitude>25 then
+        ownRoot.CFrame=torso.CFrame*CFrame.new(0,5,8);ownRoot.AssemblyLinearVelocity=Vector3.zero
+        task.wait(.15);ctx:check(gen)
+    end
+    ctx:claim(torso,gen)
+    -- Bounded version of the supplied script's ColissionPallet/RagdollRSC.
+    local toy,part=ctx:takeToy("PalletLightBrown",gen,true,torso.CFrame*CFrame.new(0,1,0))
+    for _,piece in ipairs(toy:GetDescendants())do if piece:IsA("BasePart")then ctx:property(piece,"CanCollide",false)end end
+    local main=toy:FindFirstChild("Main",true)
+    if main and main~=part then
+        local hold=ctx:resource(Instance.new("BodyPosition",main));hold.Name="FunalityFigurePrepare"
+        hold.MaxForce=Vector3.new(1e7,1e7,1e7);hold.D=1500;hold.Position=main.Position+Vector3.new(0,100,0)
+    end
+    local deadline=os.clock()+3
+    repeat
+        ctx:check(gen);assert(torso.Parent,"Figure disappeared during preparation.")
+        part.CFrame=torso.CFrame*CFrame.new(0,.5,0)
+        part.AssemblyLinearVelocity=Vector3.new(0,-10,0)
+        task.wait(.1)
+    until ragdolled(char)or os.clock()>deadline
+    deleteToy(toy)
+    assert(ragdolled(char),"The server did not ragdoll the selected figure after the pallet preparation. Move closer, check safe-zone protection, then Retry.")
 end
 local function stop()ctx:stop();ctx:sync(false)end
 editor=newTimeline("Player Animate",tab,{
@@ -48,7 +95,13 @@ local function basePose(name)
 end
 local function update(dt)
     assert(target and target.Character and root and root.Parent,"Figure character was removed.")
-    assert(ragdolled(target.Character),"Figure is no longer ragdolled. Player Animate stopped and restored its changes.")
+    if startedSelfRagdoll then
+        ragdollTimer+=dt
+        if ragdollTimer>=1 then
+            ragdollTimer=0;local remote=ragdollRemote();if remote then remote:FireServer(root,3)end
+        end
+    end
+    assert(ragdolled(target.Character),"Figure left ragdoll; use Retry to prepare it again.")
     editor:tick(dt);savedOwnerTimer+=dt
     if savedOwnerTimer>=.3 then
         savedOwnerTimer=0
@@ -81,13 +134,21 @@ ctx.onStop=function()
     if originals then for part,entry in pairs(originals)do
         if part.Parent and isOwner(part)then part.CFrame=entry.frame;part.AssemblyLinearVelocity=entry.linear;part.AssemblyAngularVelocity=entry.angular end
     end end
+    if preparationHome and preparationCharacter==LocalPlayer.Character then
+        local ownRoot=characterRoot();if ownRoot then ownRoot.CFrame=preparationHome;ownRoot.AssemblyLinearVelocity=Vector3.zero end
+    end
+    preparationHome=nil;preparationCharacter=nil
+    if startedSelfRagdoll and root and root.Parent then
+        local remote=ragdollRemote();if remote then pcall(function()remote:FireServer(root,0)end)end
+    end
+    startedSelfRagdoll=false;ragdollTimer=0
     table.clear(proxies);parts=nil;bases=nil;originals=nil;sources=nil;target=nil;root=nil
 end
 ctx:bindToggle(main,function(gen)
     target=playerByName(targetName);assert(target and target.Character,"Select an available player.")
-    assert(ragdolled(target.Character),"Figure Grab mode requires an already ragdolled player; it does not force ragdoll.")
     root=target.Character:FindFirstChild("HumanoidRootPart")or target.Character:FindFirstChild("Torso")
     assert(root,"Figure root is unavailable.")
+    prepareFigure(gen)
     parts={};bases={};originals={};sources={}
     local character=target.Character
     if target~=LocalPlayer then
@@ -109,6 +170,10 @@ ctx:bindToggle(main,function(gen)
             proxies[part.Name]=newRigTarget(ctx,"FunalityFigureProxy")
         end
     end
+    if preparationHome and preparationCharacter==LocalPlayer.Character then
+        local ownRoot=characterRoot();if ownRoot then ownRoot.CFrame=preparationHome;ownRoot.AssemblyLinearVelocity=Vector3.zero end
+    end
+    preparationHome=nil;preparationCharacter=nil
     assert(next(parts),"No supported physical body parts were found.")
     for _,t in ipairs(editor.tracks)do assert(parts[t.part],"Selected figure has no "..t.part)end
     editor.playing=ctx.playRequested==true;ctx.playRequested=nil
@@ -118,6 +183,8 @@ local function names()local n={};for _,p in ipairs(Players:GetPlayers())do table
 local targets=main:AddDropdown({Name="Figure player",Values=names(),Default=LocalPlayer.Name,Multi=false,Persist=false,Callback=function(v)
     if v~=targetName then stop();targetName=v end
 end})
+main:AddToggle({Name="Auto prepare figure",Default=true,Callback=function(v)autoPrepare=v end})
+main:AddButton({Name="Prepare and enable figure",Callback=function()ctx:stop();ctx:start(ctx.builder);ctx:sync(true)end})
 main:AddButton({Name="Refresh figure players",Callback=function()targets:SetValues(names())end})
 local bodyNames={};for name in pairs(allowed)do table.insert(bodyNames,name)end;table.sort(bodyNames)
 main:AddDropdown({Name="Figure body part",Values=bodyNames,Default="Right Arm",Multi=false,Persist=false,Callback=function(v)bodyName=v end})
@@ -152,5 +219,5 @@ gizmo=createEditorGizmo({timeline=editor,name="FunalityPlayerAnimator",
 })
 main:AddButton({Name="Edit Player Animation",Callback=function()gizmo:setEditing(not gizmo:isEditing())end})
 rotationToggle=main:AddToggle({Name="Player rotation gizmo",Default=false,Persist=false,Callback=function(v)gizmo:setRotation(v)end})
-main:AddParagraph({Name="Figure Grab animation",Content="Physical Figure Grab mode, not a local joint override. Requires a target already in ragdoll and server-granted ownership of its physical limbs. It does not force ragdoll. Add body-part tracks, scrub frames, edit poses and Play. Copy Anim layers a selected track over your current vanilla pose; parts without tracks follow your pose. Copy off uses the target's captured pose. Shared visibility relies on server physics ownership. Normal walking is unavailable while ragdolled. Stop restores part properties and the captured physical pose; recovery from ragdoll belongs to the game."})
+main:AddParagraph({Name="Figure Grab animation",Content="Physical Figure Grab mode, not a local joint override. Auto prepare figure requests self ragdoll through the game remote; for another player it runs a bounded ownership and pallet ragdoll preparation from the supplied source. The server must accept it. Stop releases self ragdoll started here. Add body-part tracks, scrub frames, edit poses and Play. Copy Anim layers a selected track over your current vanilla pose; parts without tracks follow your pose. Copy off uses the target's captured pose. Shared visibility relies on server physics ownership. Normal walking is unavailable while ragdolled. Stop restores part properties and the captured physical pose; recovery from ragdoll belongs to the game."})
 end

@@ -74,6 +74,10 @@ ctx.onStop=function()
 end
 ctx:bindToggle(main,function(gen)
     assert(#editor.tracks>0,"Parse an item or load a preset first.")
+    if ctx.pendingDrop then
+        local drop=ctx.pendingDrop;ctx.pendingDrop=nil
+        local ok,err=ctx:invoke(drop.remote,gen,2,drop.toy);assert(ok,"Held item drop failed: "..tostring(err))
+    end
     for _,t in ipairs(editor.tracks)do
         assert(anchor(t.anchor),"Missing item anchor: "..t.anchor)
         local slot={track=t,part=newRigTarget(ctx,"FunalityAnimatedItem"),building=true}
@@ -108,9 +112,60 @@ local function parse(part)
     editor:add({label=toy.Name,toy=toy.Name,anchor=anchorName,copy=false,instance=toy,keys={{frame=0,pose=p,ease="Linear"}}})
     rebuild()
 end
+local function heldItem()
+    for _,container in ipairs({Workspace,LocalPlayer.Character})do
+        if container then
+            local grab=container:FindFirstChild("GrabParts")
+            local grabPart=grab and grab:FindFirstChild("GrabPart")
+            local weld=grabPart and grabPart:FindFirstChildWhichIsA("WeldConstraint")
+            local part=weld and(weld.Part1 or weld.Part0)
+            if part and ownToy(part)then return part,grab end
+        end
+    end
+    local char=LocalPlayer.Character
+    if char then
+        local tool=char:FindFirstChildOfClass("Tool")
+        local handle=tool and(tool:FindFirstChild("Handle")or tool:FindFirstChildWhichIsA("BasePart"))
+        if handle and ownToy(handle)then return handle end
+        for _,folder in ipairs(ownedFolders())do for _,toy in ipairs(folder:GetChildren())do
+            local hold=toy:FindFirstChild("HoldPart",true)
+            local rigid=hold and hold:FindFirstChildWhichIsA("RigidConstraint",true)
+            if rigid and rigid.Attachment1 and rigid.Attachment1:IsDescendantOf(char)then return toyRoot(toy),nil,toy end
+        end end
+    end
+end
 main:AddButton({Name="Parsing Item",Callback=function()
+    if ctx.working then notify("Item Animate","Wait for the current attachment operation.");return end
+    local part,grab,held=heldItem()
+    if not part then notify("Item Animate","Hold one of your toys first, then press Parsing Item. No item was found in the current grab.");return end
+    local toy=ownToy(part)
+    if not toy or ToyUse[toy]then notify("Item Animate","This item is already used by an active feature.");return end
+    if grab then
+        local events=ReplicatedStorage:FindFirstChild("GrabEvents")
+        local release=events and events:FindFirstChild("DestroyGrabLine")
+        if not release then notify("Item Animate","DestroyGrabLine is unavailable; release the toy and use Pick Item with mouse.");return end
+        local ok,err=pcall(function()release:FireServer(part)end)
+        if not ok then notify("Item Animate",tostring(err));return end
+        local actions=game:GetService("ContextActionService")
+        for _,name in ipairs({"Throw","ZoomIn","ZoomOut","ZoomPC","Rotate"})do actions:UnbindAction(name)end
+        RunService:UnbindFromRenderStep("dragBinding");RunService:UnbindFromRenderStep("buttonDistanceMoving")
+        grab:Destroy()
+        local script=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("GrabbingScript")
+        if script and script.Enabled then script.Enabled=false;script.Enabled=true end
+    end
+    if held then
+        local hold=held:FindFirstChild("HoldPart",true)
+        local drop=hold and hold:FindFirstChild("DropItemRemoteFunction",true)
+        if not drop then notify("Item Animate","This held item has no drop service.");return end
+        -- The rig's bounded invoke wrapper owns the drop and attach attempt.
+        ctx.pendingDrop={toy=held,remote=drop}
+    end
+    local ok,err=pcall(parse,part)
+    if not ok then ctx.pendingDrop=nil;notify("Item Animate",tostring(err))else notify("Item Animate","Held item parsed. Choose Edit Item Animation to create keys.")end
+end})
+main:AddButton({Name="Pick Item with mouse",Callback=function()
     if gizmo then gizmo:setEditing(false)end
-    setParsing(true);Window:SetVisible(false);notify("Item Animate","Click one of your spawned toys. Escape cancels.")
+    setParsing(true);Window:SetVisible(false);notify("Item Animate","Click your toy. Escape cancels.")
 end})
 table.insert(lifecycle,input.InputBegan:Connect(function(key,processed)
     if not parsing then return end
@@ -145,5 +200,5 @@ gizmo=createEditorGizmo({timeline=editor,name="FunalityItemAnimator",
 })
 main:AddButton({Name="Edit Item Animation",Callback=function()gizmo:setEditing(not gizmo:isEditing())end})
 rotationToggle=main:AddToggle({Name="Item rotation gizmo",Default=false,Persist=false,Callback=function(v)gizmo:setRotation(v)end})
-main:AddParagraph({Name="Item animation workflow",Content="Parsing Item: close menu and click your existing toy; or enter an exact toy name and Spawn and parse item. Select a frame, move/rotate the proxy or enter XYZ/RXYZ: edits create keys automatically. Play interpolates all tracks; 0 to 360 rotation creates a full spin. Anchor Right Arm/RightHand to twirl a Kunai with the hand. Save preset stores the timeline; loading and enabling respawns missing toys. Parsed toys are returned on Stop; editor-created toys are deleted. Server ownership remains required for shared physics."})
+main:AddParagraph({Name="Item animation workflow",Content="Hold a toy first, then press Parsing Item: the active grab is released and the same toy is animated. Pick Item with mouse is an optional alternative. Spawn and parse item creates a toy by its exact name. Select a frame, move/rotate the proxy or enter XYZ/RXYZ: edits create keys automatically. Play interpolates all tracks; 0 to 360 rotation creates a full spin. Anchor Right Arm/RightHand to twirl a Kunai with the hand. Save preset stores the timeline; loading and enabling respawns missing toys. Parsed toys are returned on Stop; editor-created toys are deleted. Server ownership remains required for shared physics."})
 end

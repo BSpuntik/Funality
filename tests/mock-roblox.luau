@@ -226,10 +226,12 @@ task.delay=function(seconds,fn,...)
 end
 task.cancel=function(thread)cancelledThreads[thread]=true end
 local updatePlotLocation=function()end
+local updateFigurePreparation=function()end
+local mockFigurePrepareDenied=false
 local function pump(steps)
     for _=1,steps do
         simulatedTime+=.05
-        updatePlotLocation()
+        updatePlotLocation();updateFigurePreparation()
         local pending=queue;queue={}
         for _,entry in ipairs(pending)do
             if cancelledThreads[entry.thread]then continue end
@@ -373,6 +375,31 @@ function ownerRemote:FireServer(part)
         end
     end
     if not part.OwnerDenied then part.ReceiveAge=0 end
+end
+local releaseGrab=Instance.new("RemoteEvent",grabEvents);releaseGrab.Name="DestroyGrabLine"
+local releasedGrabPart
+function releaseGrab:FireServer(part)releasedGrabPart=part end
+local characterEvents=Instance.new("Folder",storage);characterEvents.Name="CharacterEvents"
+local ragdollRemote=Instance.new("RemoteEvent",characterEvents);ragdollRemote.Name="RagdollRemote"
+local selfRagdollCalls=0
+function ragdollRemote:FireServer(part,duration)
+    selfRagdollCalls+=1
+    if mockFigurePrepareDenied then return end
+    local character=part.Parent;local humanoid=character:FindFirstChildOfClass("Humanoid")
+    local value=humanoid:FindFirstChild("Ragdolled")or Instance.new("BoolValue",humanoid);value.Name="Ragdolled";value.Value=duration>0
+end
+updateFigurePreparation=function()
+    if mockFigurePrepareDenied then return end
+    for _,folder in ipairs({inventory,plotItems:FindFirstChild(plot.Name)})do
+        if folder then for _,toy in ipairs(folder:GetChildren())do
+            local p=toy:FindFirstChild("SoundPart")
+            if toy.Name=="PalletLightBrown"and p and p.AssemblyLinearVelocity.Y==-10 then
+                if(p.Position-targetTorso.Position).Magnitude<3 then
+                    local value=targetHum:FindFirstChild("Ragdolled");if value then value.Value=true end
+                end
+            end
+        end end
+    end
 end
 local spawn=Instance.new("RemoteFunction",menu);spawn.Name="SpawnToyRemoteFunction"
 local destroy=Instance.new("RemoteEvent",menu);destroy.Name="DestroyToy"

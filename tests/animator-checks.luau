@@ -40,7 +40,7 @@ assert(itemAnimator.enabled and #itemAnimator.toys==1,"Item preset did not recre
 controls["Item Animate Remove track"]:Click();pump(20)
 local parsedToy=spawn:InvokeServer("NinjaKunai",root.CFrame*CFrame.new(2,0,0))
 local parsedFrame=toyRoot(parsedToy).CFrame
-controls["Parsing Item"]:Click()
+controls["Pick Item with mouse"]:Click()
 assert(PointerState.editing and not grabbingScript.Enabled,"Parsing does not release the cursor or block game grabbing")
 mouseState.Target=toyRoot(parsedToy)
 services.UserInputService.InputBegan:Fire({UserInputType=Enum.UserInputType.MouseButton1},false);pump(200)
@@ -49,7 +49,16 @@ assert(not PointerState.editing and grabbingScript.Enabled,"Parsing did not rele
 controls["Item Animate X"]:SetValue(5);fireFrame(.05)
 controls["Stop Item Animate"]:Click();pump(20)
 assert(parsedToy.Parent and(toyRoot(parsedToy).Position-parsedFrame.Position).Magnitude<.001,"Stopping Item Animate did not return the parsed toy")
+controls["Item Animate Remove track"]:Click()
+local grabModel=Instance.new("Model",world);grabModel.Name="GrabParts"
+local heldPart=Instance.new("Part",grabModel);heldPart.Name="GrabPart"
+local heldWeld=Instance.new("WeldConstraint",heldPart);heldWeld.Part1=toyRoot(parsedToy)
+controls["Parsing Item"]:Click();pump(200)
+assert(itemAnimator.enabled and itemAnimator.toys[1].toy==parsedToy and not grabModel.Parent and releasedGrabPart==toyRoot(parsedToy),"Held-item parsing did not release and attach the current game grab")
+assert(not PointerState.editing,"Held-item parsing unexpectedly asks for a mouse click")
 controls["Item Animate Remove track"]:Click();parsedToy:Destroy()
+controls["Parsing Item"]:Click()
+assert(not PointerState.editing and not itemAnimator.enabled,"Empty grab started a broken parse operation")
 controls["Animate selected body part"]:Click()
 local targetRagdoll=Instance.new("BoolValue",targetHum);targetRagdoll.Name="Ragdolled";targetRagdoll.Value=true
 local targetRightArm=Instance.new("Part",targetCharacter);targetRightArm.Name="Right Arm"
@@ -80,12 +89,31 @@ controls["Player Animate Save preset"]:Click()
 assert(mockFiles["funality/animations/cfg_Player Animate_arm_wave.json"],"Figure animation preset was not written")
 targetRagdoll.Value=false;fireFrame(.05);pump(10)
 assert(not playerAnimator.enabled and targetRightArm.CanCollide,"Leaving ragdoll did not stop and restore the physical figure")
+controls["Auto prepare figure"]:SetValue(false)
 controls["Enable Player Animate"]:SetValue(true);pump(100)
 assert(not playerAnimator.enabled,"A standing player was accepted as a physical figure")
+controls["Auto prepare figure"]:SetValue(true)
 targetRagdoll.Value=true
 controls["Retry Player Animate"]:Click();pump(200)
 assert(playerAnimator.enabled,"Figure could not retry after restoring ragdoll")
 controls["Stop Player Animate"]:Click();pump(10)
+targetRagdoll.Value=false
+controls["Prepare and enable figure"]:Click();pump(200)
+assert(playerAnimator.enabled and targetRagdoll.Value,"Automatic pallet preparation did not start a standing target")
+controls["Stop Player Animate"]:Click();pump(10)
+controls["Figure player"]:SetDefault("TestPlayer")
+controls["Prepare and enable figure"]:Click();pump(200)
+assert(playerAnimator.enabled and hum:FindFirstChild("Ragdolled").Value and selfRagdollCalls>0,"Self figure did not request server ragdoll")
+local callsBefore=selfRagdollCalls
+for i=1,15 do fireFrame(.1)end
+assert(selfRagdollCalls>callsBefore,"Self ragdoll expires without refresh")
+controls["Stop Player Animate"]:Click();pump(10)
+assert(not hum:FindFirstChild("Ragdolled").Value,"Stopping a self figure did not release its own ragdoll")
+mockFigurePrepareDenied=true
+controls["Prepare and enable figure"]:Click();pump(200)
+assert(not playerAnimator.enabled and not playerAnimator.working,"Server-rejected preparation left a running or stuck figure")
+mockFigurePrepareDenied=false
+controls["Figure player"]:SetDefault("Target")
 controls["Player Animate Remove track"]:Click()
 rightMotor.Transform=CFrame.new()
 local invalidItem=Config.extras["Item Animate timeline"].get()
