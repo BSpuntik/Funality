@@ -6,7 +6,12 @@ torso.CFrame=root.CFrame
 leftArm.CFrame=root.CFrame*CFrame.new(-1.5,0,0)
 local rightMotor=Instance.new("Motor6D",torso);rightMotor.Part0=torso;rightMotor.Part1=rightArm
 rightMotor.C0=CFrame.new(1.5,0,0);rightMotor.C1=CFrame.new();rightMotor.Transform=CFrame.new()
-controls["Spawn and parse item"]:Click();pump(200)
+assert(not controls["Spawn and parse item"]and not controls["Animated toy name"],"Spawn controls remain in selection-only editor")
+local firstItemFixture=spawn:InvokeServer("NinjaKunai",root.CFrame*CFrame.new(2,0,0))
+local callsBeforeSelection=spawnCalls
+controls["Pick Item with mouse"]:Click();mouseState.Target=toyRoot(firstItemFixture)
+services.UserInputService.InputBegan:Fire({UserInputType=Enum.UserInputType.MouseButton1},false);pump(200)
+assert(spawnCalls==callsBeforeSelection,"Parsing an existing item spawned another toy")
 local itemAnimator=controller("Item Animate")
 assert(itemAnimator.enabled and #itemAnimator.toys==1,"Spawn and parse did not attach a real item")
 assert(itemAnimator.toys[1].toy.Name=="NinjaKunai","Default animated item is not Kunai")
@@ -49,10 +54,20 @@ controls["Item Animate preset name"]:SetValue("kunai_spin")
 controls["Item Animate Save preset"]:Click()
 assert(mockFiles["funality/animations/cfg_Item Animate_kunai_spin.json"],"Animated item preset was not written")
 controls["Item Animate Remove track"]:Click();pump(30)
-assert(not itemAnimator.enabled and #itemAnimator.toys==0,"Removing an animated item leaked the created toy")
+assert(not itemAnimator.enabled and #itemAnimator.toys==0 and firstItemFixture.Parent,"Removing a selected item deleted the user toy")
+firstItemFixture:Destroy()
 controls["Item Animate Load preset"]:Click()
+local beforeMissingPlay=spawnCalls
 controls["Item Animate Play"]:Click();pump(200);fireFrame(.1)
-assert(itemAnimator.enabled and #itemAnimator.toys==1,"Item preset did not recreate missing items")
+assert(not itemAnimator.enabled and #itemAnimator.toys==0 and spawnCalls==beforeMissingPlay,"Loading/playing a preset spawned an unselected item")
+local rebound=spawn:InvokeServer("NinjaKunai",root.CFrame*CFrame.new(2,0,0))
+local reboundCalls=spawnCalls
+controls["Pick Item with mouse"]:Click();mouseState.Target=toyRoot(rebound)
+services.UserInputService.InputBegan:Fire({UserInputType=Enum.UserInputType.MouseButton1},false);pump(200)
+assert(itemAnimator.enabled and itemAnimator.toys[1].toy==rebound and #Config.extras["Item Animate timeline"].get().tracks==1,"Preset did not rebind the selected existing item")
+assert(#Config.extras["Item Animate timeline"].get().tracks[1].keys==3,"Rebinding discarded the saved animation")
+rebound:Destroy();fireFrame(.1);pump(100)
+assert(not itemAnimator.enabled and spawnCalls==reboundCalls,"Removed item was automatically respawned")
 controls["Item Animate Remove track"]:Click();pump(20)
 local parsedToy=spawn:InvokeServer("NinjaKunai",root.CFrame*CFrame.new(2,0,0))
 local parsedFrame=toyRoot(parsedToy).CFrame
@@ -86,6 +101,19 @@ controls["Figure player"]:SetDefault("Target")
 local playerAnimator=enable("Player Animate")
 fireFrame(.05)
 local figureBase=root.CFrame*CFrame.new(0,0,-8)
+targetLeftArm.OwnerDenied=true;targetLeftArm.ReceiveAge=.3
+local lostLimbPosition=targetLeftArm.CFrame
+fireFrame(.1)
+assert(playerAnimator.enabled and targetLeftArm.OwnerRequests and (targetLeftArm.Position-lostLimbPosition.Position).Magnitude<.001,"One unowned limb stopped the figure or was moved without permission")
+for i=1,60 do fireFrame(.1)end
+local boundedRequests=targetLeftArm.OwnerRequests
+for i=1,20 do fireFrame(.1)end
+assert(targetLeftArm.OwnerRequests==boundedRequests and playerAnimator.enabled,"Ownership retries are unbounded or stop the whole figure")
+controls["Retry figure ownership"]:Click();fireFrame(.1)
+assert(targetLeftArm.OwnerRequests>boundedRequests,"Manual ownership retry did not issue another request")
+targetLeftArm.OwnerDenied=false
+for i=1,5 do fireFrame(.1)end
+assert(playerAnimator.enabled and targetLeftArm.ReceiveAge==0,"Figure did not recover a lost limb")
 assert((targetTorso.Position-figureBase.Position).Magnitude<.001,"Physical figure torso does not follow the requested anchor")
 rightMotor.Transform=CFrame.Angles(0,0,.4)
 controls["Copy Anim"]:SetValue(true)
@@ -153,4 +181,4 @@ rightMotor.Transform=CFrame.new()
 local invalidItem=Config.extras["Item Animate timeline"].get()
 invalidItem.tracks={{label="bad",toy="NinjaKunai",anchor="Right Arm",copy=false,keys={{frame=0,ease="Linear",pose={x=0,y=0,z=0,rx=0,ry=0,rz=0/0}}}}}
 assert(not pcall(function()Config.extras["Item Animate timeline"].set(invalidItem)end),"Malformed keyframe data was accepted")
-print("PASS: item parsing and hand anchoring, 360-degree timeline interpolation, mouse gizmos, preset recreation, parsed-toy restoration; physical Figure Grab ragdoll gating, ownership, per-arm Copy Anim, untouched limbs, keyframes, presets, stop and retry.")
+print("PASS: item parsing and hand anchoring, 360-degree timeline interpolation, mouse gizmos, selection-only presets and rebinding; bounded limb ownership recovery, parsed-toy restoration; physical Figure Grab ragdoll gating, ownership, per-arm Copy Anim, untouched limbs, keyframes, presets, stop and retry.")

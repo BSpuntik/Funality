@@ -13,6 +13,7 @@ local figureWalkSpeed=16
 local input=game:GetService("UserInputService")
 local proxies={}
 local savedOwnerTimer=0
+local ownershipWait={}
 local autoPrepare=true
 local startedSelfRagdoll=false
 local ragdollTimer=0
@@ -140,6 +141,17 @@ local function stabilizeSelf(dt)
     -- Keep the physical root at the last supported pose even when no floor is found.
     root.CFrame=selfFrame;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
 end
+local function hasOwnership(part,dt)
+    if not part or not part.Parent then return false end
+    if isOwner(part)then ownershipWait[part]=nil;return true end
+    local waiting=ownershipWait[part]or{age=0,request=.3}
+    ownershipWait[part]=waiting;waiting.age+=dt;waiting.request+=dt
+    if waiting.age<=5 and waiting.request>=.3 then
+        waiting.request=0;pcall(askOwner,part,true)
+        if isOwner(part)then ownershipWait[part]=nil;return true end
+    end
+    return false
+end
 local function update(dt)
     assert(target and target.Character and root and root.Parent,"Figure character was removed.")
     if startedSelfRagdoll then
@@ -151,20 +163,24 @@ local function update(dt)
     assert(ragdolled(target.Character),"Figure left ragdoll; use Retry to prepare it again.")
     stabilizeSelf(dt)
     editor:tick(dt);savedOwnerTimer+=dt
-    if savedOwnerTimer>=.3 then
-        savedOwnerTimer=0
-        for _,part in pairs(parts)do if not isOwner(part)then askOwner(part,true)end end
-    end
     local reference=basis()
     if target~=LocalPlayer then
-        assert(isOwner(root),"Figure root ownership was lost.")
+        if not hasOwnership(root,dt)then
+            ctx:statusText("paused: waiting for root ownership; Retry figure ownership to request again")
+            return
+        end
         root.CFrame=reference;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
     end
     local poses={}
     for name in pairs(parts)do poses[name]=basePose(name)end
     local tracks={};for _,t in ipairs(editor.tracks)do tracks[t.part]=t end
+    local unavailable={}
     for name,part in pairs(parts)do
-        assert(part.Parent and isOwner(part),"Figure ownership lost for "..name..". Retry after regaining ownership.")
+        if not hasOwnership(part,dt)then
+            table.insert(unavailable,name)
+            if proxies[name]and part.Parent then proxies[name].CFrame=part.CFrame end
+            continue
+        end
         local t=tracks[name]
         local pose=poses[name]
         if t then
@@ -174,6 +190,9 @@ local function update(dt)
         part.AssemblyLinearVelocity=Vector3.zero;part.AssemblyAngularVelocity=Vector3.zero
         if proxies[name]then proxies[name].CFrame=part.CFrame;proxies[name].Size=part.Size+Vector3.new(.2,.2,.2)end
     end
+    if #unavailable>0 then
+        ctx:statusText("paused parts: "..table.concat(unavailable,", ").."; ownership requests limited to 5s")
+    elseif not ctx.working then ctx:statusText("active")end
     if gizmo then gizmo:refresh()end
 end
 ctx.onStop=function()
@@ -195,7 +214,7 @@ ctx.onStop=function()
     if selfFrame and root and root.Parent and target==LocalPlayer then
         root.CFrame=selfFrame;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
     end
-    selfFrame=nil;captureRoot=nil
+    selfFrame=nil;captureRoot=nil;table.clear(ownershipWait)
     startedSelfRagdoll=false;ragdollTimer=0
     table.clear(proxies);parts=nil;bases=nil;originals=nil;sources=nil;target=nil;root=nil
 end
@@ -243,6 +262,7 @@ end})
 sectionSlider(main,"Figure movement speed",1,40,16,function(v)figureWalkSpeed=v end)
 main:AddToggle({Name="Auto prepare figure",Default=true,Callback=function(v)autoPrepare=v end})
 main:AddButton({Name="Prepare and enable figure",Callback=function()ctx:stop();ctx:start(ctx.builder);ctx:sync(true)end})
+main:AddButton({Name="Retry figure ownership",Callback=function()table.clear(ownershipWait);if ctx.enabled then ctx:statusText("retrying ownership")end end})
 main:AddButton({Name="Refresh figure players",Callback=function()targets:SetValues(names())end})
 local bodyNames={};for name in pairs(allowed)do table.insert(bodyNames,name)end;table.sort(bodyNames)
 main:AddDropdown({Name="Figure body part",Values=bodyNames,Default="Right Arm",Multi=false,Persist=false,Callback=function(v)bodyName=v end})

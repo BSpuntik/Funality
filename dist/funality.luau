@@ -11462,6 +11462,7 @@ local figureWalkSpeed=16
 local input=game:GetService("UserInputService")
 local proxies={}
 local savedOwnerTimer=0
+local ownershipWait={}
 local autoPrepare=true
 local startedSelfRagdoll=false
 local ragdollTimer=0
@@ -11589,6 +11590,17 @@ local function stabilizeSelf(dt)
     -- Keep the physical root at the last supported pose even when no floor is found.
     root.CFrame=selfFrame;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
 end
+local function hasOwnership(part,dt)
+    if not part or not part.Parent then return false end
+    if isOwner(part)then ownershipWait[part]=nil;return true end
+    local waiting=ownershipWait[part]or{age=0,request=.3}
+    ownershipWait[part]=waiting;waiting.age+=dt;waiting.request+=dt
+    if waiting.age<=5 and waiting.request>=.3 then
+        waiting.request=0;pcall(askOwner,part,true)
+        if isOwner(part)then ownershipWait[part]=nil;return true end
+    end
+    return false
+end
 local function update(dt)
     assert(target and target.Character and root and root.Parent,"Figure character was removed.")
     if startedSelfRagdoll then
@@ -11600,20 +11612,24 @@ local function update(dt)
     assert(ragdolled(target.Character),"Figure left ragdoll; use Retry to prepare it again.")
     stabilizeSelf(dt)
     editor:tick(dt);savedOwnerTimer+=dt
-    if savedOwnerTimer>=.3 then
-        savedOwnerTimer=0
-        for _,part in pairs(parts)do if not isOwner(part)then askOwner(part,true)end end
-    end
     local reference=basis()
     if target~=LocalPlayer then
-        assert(isOwner(root),"Figure root ownership was lost.")
+        if not hasOwnership(root,dt)then
+            ctx:statusText("paused: waiting for root ownership; Retry figure ownership to request again")
+            return
+        end
         root.CFrame=reference;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
     end
     local poses={}
     for name in pairs(parts)do poses[name]=basePose(name)end
     local tracks={};for _,t in ipairs(editor.tracks)do tracks[t.part]=t end
+    local unavailable={}
     for name,part in pairs(parts)do
-        assert(part.Parent and isOwner(part),"Figure ownership lost for "..name..". Retry after regaining ownership.")
+        if not hasOwnership(part,dt)then
+            table.insert(unavailable,name)
+            if proxies[name]and part.Parent then proxies[name].CFrame=part.CFrame end
+            continue
+        end
         local t=tracks[name]
         local pose=poses[name]
         if t then
@@ -11623,6 +11639,9 @@ local function update(dt)
         part.AssemblyLinearVelocity=Vector3.zero;part.AssemblyAngularVelocity=Vector3.zero
         if proxies[name]then proxies[name].CFrame=part.CFrame;proxies[name].Size=part.Size+Vector3.new(.2,.2,.2)end
     end
+    if #unavailable>0 then
+        ctx:statusText("paused parts: "..table.concat(unavailable,", ").."; ownership requests limited to 5s")
+    elseif not ctx.working then ctx:statusText("active")end
     if gizmo then gizmo:refresh()end
 end
 ctx.onStop=function()
@@ -11644,7 +11663,7 @@ ctx.onStop=function()
     if selfFrame and root and root.Parent and target==LocalPlayer then
         root.CFrame=selfFrame;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
     end
-    selfFrame=nil;captureRoot=nil
+    selfFrame=nil;captureRoot=nil;table.clear(ownershipWait)
     startedSelfRagdoll=false;ragdollTimer=0
     table.clear(proxies);parts=nil;bases=nil;originals=nil;sources=nil;target=nil;root=nil
 end
@@ -11692,6 +11711,7 @@ end})
 sectionSlider(main,"Figure movement speed",1,40,16,function(v)figureWalkSpeed=v end)
 main:AddToggle({Name="Auto prepare figure",Default=true,Callback=function(v)autoPrepare=v end})
 main:AddButton({Name="Prepare and enable figure",Callback=function()ctx:stop();ctx:start(ctx.builder);ctx:sync(true)end})
+main:AddButton({Name="Retry figure ownership",Callback=function()table.clear(ownershipWait);if ctx.enabled then ctx:statusText("retrying ownership")end end})
 main:AddButton({Name="Refresh figure players",Callback=function()targets:SetValues(names())end})
 local bodyNames={};for name in pairs(allowed)do table.insert(bodyNames,name)end;table.sort(bodyNames)
 main:AddDropdown({Name="Figure body part",Values=bodyNames,Default="Right Arm",Multi=false,Persist=false,Callback=function(v)bodyName=v end})
@@ -11750,7 +11770,6 @@ local function setParsing(value)
     if parsing or value then PointerState.editing=value;PointerState.camera=false;PointerState.changed:Fire()end
     parsing=value
 end
-local toyName="NinjaKunai"
 local anchorName="Right Arm"
 local anchorList
 local input=game:GetService("UserInputService")
@@ -11807,19 +11826,23 @@ local function detachAvatarLinks(toy)
     for _,joint in ipairs(toy:GetDescendants())do examine(joint)end
     for _,joint in ipairs(char:GetDescendants())do examine(joint)end
 end
-local rawTake=ctx.takeToy
-ctx.takeToy=function(self,name,gen,fresh,...)
+ctx.takeToy=function(self,name,gen)
+    self:check(gen)
     local t=self.buildTrack
     local toy=t and t.instance
-    if not fresh and toy and toy.Parent then
-        assert(not ToyUse[toy]or ToyUse[toy]==self,"The selected item is used by another feature.")
-        local part=toyRoot(toy);assert(part,"The selected item has no physical root.")
-        ToyUse[toy]=self
-        table.insert(self.toys,{toy=toy,created=false,frame=toy:GetPivot(),part=part,linear=part.AssemblyLinearVelocity,angular=part.AssemblyAngularVelocity})
-        self.prepareToy(toy);self:claim(part,gen)
-        return toy,part
-    end
-    return rawTake(self,name,gen,fresh,...)
+    assert(toy and toy.Parent,"Select an existing "..name.." with Parsing Item. Item Animate never spawns replacement toys.")
+    assert(not ToyUse[toy]or ToyUse[toy]==self,"The selected item is used by another feature.")
+    local part=toyRoot(toy);assert(part,"The selected item has no physical root.")
+    ToyUse[toy]=self
+    table.insert(self.toys,{toy=toy,created=false,frame=toy:GetPivot(),part=part,linear=part.AssemblyLinearVelocity,angular=part.AssemblyAngularVelocity})
+    self.prepareToy(toy);self:claim(part,gen)
+    return toy,part
+end
+ctx.repairSlot=function(self,slot)
+    if not slot.toy or not slot.toy.Parent then slot.track.instance=nil end
+    self:stop();self:sync(false)
+    self:statusText("item unavailable; select it again or Retry with the same item")
+    notify("Item Animate","The selected item or ownership became unavailable. No replacement was spawned.")
 end
 local function update(dt)
     editor:tick(dt)
@@ -11857,7 +11880,10 @@ ctx.onStop=function()
     table.clear(slots);table.clear(collisionPairs)
 end
 ctx:bindToggle(main,function(gen)
-    assert(#editor.tracks>0,"Parse an item or load a preset first.")
+    assert(#editor.tracks>0,"Select an existing item with Parsing Item first.")
+    for _,t in ipairs(editor.tracks)do
+        assert(t.instance and t.instance.Parent,"Select an existing "..t.toy.." for track "..t.label..". Presets do not spawn toys.")
+    end
     if ctx.pendingDrop then
         local drop=ctx.pendingDrop;ctx.pendingDrop=nil
         local ok,err=ctx:invoke(drop.remote,gen,2,drop.toy);assert(ok,"Held item drop failed: "..tostring(err))
@@ -11900,8 +11926,16 @@ local function parse(part)
     local p={x=relative.X,y=relative.Y,z=relative.Z,rx=math.deg(x),ry=math.deg(y),rz=math.deg(z)}
     for _,v in pairs(p)do assert(math.abs(v)<=3600,"Item pose is invalid.")end
     assert(math.max(math.abs(p.x),math.abs(p.y),math.abs(p.z))<=100,"Move within 100 studs of the selected item.")
-    editor:add({label=toy.Name,toy=toy.Name,anchor=anchorName,copy=false,instance=toy,keys={{frame=0,pose=p,ease="Linear"}}})
-    rebuild()
+    local binding
+    local current=editor:current()
+    if current and current.toy==toy.Name and(not current.instance or not current.instance.Parent)then binding=current end
+    if not binding then for _,t in ipairs(editor.tracks)do if t.toy==toy.Name and(not t.instance or not t.instance.Parent)then binding=t;break end end end
+    if binding then binding.instance=toy;editor:refresh()else
+        editor:add({label=toy.Name,toy=toy.Name,anchor=anchorName,copy=false,instance=toy,keys={{frame=0,pose=p,ease="Linear"}}})
+    end
+    local ready=true
+    for _,t in ipairs(editor.tracks)do if not t.instance or not t.instance.Parent then ready=false end end
+    if ready then rebuild()else notify("Item Animate","Item bound. Select the remaining preset items before Enable/Play.")end
 end
 local function heldItem()
     for _,container in ipairs({Workspace,LocalPlayer.Character})do
@@ -11966,13 +12000,6 @@ table.insert(lifecycle,input.InputBegan:Connect(function(key,processed)
     local ok,err=pcall(parse,LocalPlayer:GetMouse().Target)
     Window:SetVisible(true);if not ok then notify("Item Animate",tostring(err))end
 end))
-main:AddTextbox({Name="Animated toy name",Default="NinjaKunai",Finished=true,Persist=false,Callback=function(v)toyName=v end})
-main:AddButton({Name="Spawn and parse item",Callback=function()
-    if ctx.working then notify("Item Animate","Wait for the current attachment operation.");return end
-    if not toyName:match("^[%w_]+$")then notify("Item Animate","Enter an exact toy identifier.");return end
-    editor:add({label=toyName,toy=toyName,anchor=anchorName,copy=false,keys={{frame=0,pose={x=0,y=-1,z=0,rx=0,ry=0,rz=0},ease="Linear"}}})
-    rebuild()
-end})
 anchorList=main:AddDropdown({Name="Item anchor",Values={"HumanoidRootPart","Torso","Right Arm","Left Arm","Head","RightHand","LeftHand","UpperTorso"},Default="Right Arm",Multi=false,Persist=false,Callback=function(v)
     anchorName=v;local t=editor:current();if t then t.anchor=v end
 end})
@@ -11991,7 +12018,7 @@ gizmo=createEditorGizmo({freezeCharacter=true,timeline=editor,name="FunalityItem
 })
 main:AddButton({Name="Edit Item Animation",Callback=function()gizmo:setEditing(not gizmo:isEditing())end})
 rotationToggle=main:AddToggle({Name="Item rotation gizmo",Default=false,Persist=false,Callback=function(v)gizmo:setRotation(v)end})
-main:AddParagraph({Name="Item animation workflow",Content="Hold a toy first, then press Parsing Item: the active grab is released and the same toy is animated. Pick Item with mouse is an optional alternative. Spawn and parse item creates a toy by its exact name. Edit freezes your character until Done/Stop; item parts cannot collide with your avatar. Select a frame, move/rotate the proxy or enter XYZ/RXYZ: edits create keys automatically. Play interpolates all tracks; 0 to 360 rotation creates a full spin. Anchor Right Arm/RightHand to twirl a Kunai with the hand. Save preset stores the timeline; loading and enabling respawns missing toys. Parsed toys are returned on Stop; editor-created toys are deleted. Server ownership remains required for shared physics."})
+main:AddParagraph({Name="Item animation workflow",Content="Hold a toy first, then press Parsing Item: the active grab is released and the same toy is animated. Pick Item with mouse is an optional alternative. Only selected existing items are used; this editor never spawns toys. Edit freezes your character until Done/Stop; item parts cannot collide with your avatar. Select a frame, move/rotate the proxy or enter XYZ/RXYZ: edits create keys automatically. Play interpolates all tracks; 0 to 360 rotation creates a full spin. Anchor Right Arm/RightHand to twirl a Kunai with the hand. Save preset stores the timeline; after loading, bind each preset track to an existing matching toy with Parsing Item. Missing items are never respawned. Selected toys are returned on Stop. Server ownership remains required for shared physics."})
 end
 
 if FunalityBoot then FunalityBoot:stage("Firework Editor")end
