@@ -532,7 +532,7 @@ Window:SetVisible(true)
 assert(tabs["Car Suit"],"Car Suit tab is missing")
 hum.Jump=false
 local car=enable("Car Suit")
-assert(car.ready and #car.toys==32 and insidePlot(plot,root),"Car Suit did not build its thirty-two toys in the house")
+assert(car.ready and #car.toys==52 and insidePlot(plot,root),"Car Suit did not build its fifty-two toys in the house")
 local carTractor,carSeat,carWheel,carHood
 local carCounts={}
 for _,entry in ipairs(car.toys)do
@@ -551,7 +551,7 @@ for _,entry in ipairs(car.toys)do
         if marker.Name=="FunalityCarhood"then carHood=marker end
     end
 end
-assert(carCounts.PalletLightBrown==26 and carCounts.LadderLightBrown==1 and carCounts.RollerGrayPurple==4,"Wrong car body, spoiler or round wheel counts")
+assert(carCounts.PalletLightBrown==34 and carCounts.GlassBoxGray==12 and carCounts.LadderLightBrown==1 and carCounts.RollerGrayPurple==4,"Wrong car body, spoiler or round wheel counts")
 assert(hum.SeatPart==carSeat and carSeat.MaxSpeed==65,"Car did not seat the driver in the tractor")
 assert(not carSeat:FindFirstChildWhichIsA("AlignPosition")and not carSeat:FindFirstChildWhichIsA("BodyVelocity"),"Car introduces a flight actuator instead of native driving")
 fireFrame(.05)
@@ -623,16 +623,17 @@ Window:SetVisible(true)
 fireFrame(.05)
 assert((carSeat.Position-safeCar.Position).Magnitude<.001,"Opening the menu did not park the car")
 local shapeMin,shapeMax=math.huge,-math.huge
-local roofY,sideNormal
+local roofY,sideNormal,glassCount= nil,nil,0
 for _,part in ipairs(world:GetChildren())do
     if part.Name:find("FunalityCar",1,true)and part:IsA("BasePart")then
         local relative=carSeat.CFrame:ToObjectSpace(part.CFrame)
         shapeMin=math.min(shapeMin,relative.Z);shapeMax=math.max(shapeMax,relative.Z)
         if part.Name=="FunalityCarroof"then roofY=relative.Y end
+        if part.Name=="FunalityCarglass"then glassCount+=1;assert(relative.Y>3 and relative.Y<10,"Window boxes are outside the cabin")end
         if part.Name=="FunalityCarside"then sideNormal=math.abs(relative.UpVector.Y)end
     end
 end
-assert(shapeMax-shapeMin<=37 and roofY>=10 and sideNormal<.25,"Car is still stretched or its doors are flat")
+assert(shapeMax-shapeMin>=55 and shapeMax-shapeMin<=58 and math.abs(roofY-9.65)<.01 and sideNormal<.3 and glassCount==12,"Car is still stretched or its doors are flat")
 controls["Car drift mode"]:SetValue(true)
 controls["Car drift grip"]:SetValue(.9)
 controls["Car speed"]:SetValue(50);assert(carSeat.MaxSpeed==50,"Car speed setting did not reach the native seat")
@@ -641,25 +642,25 @@ controls["Car body height"]:SetValue(2);fireFrame(0)
 assert((carHood.Position-beforeHeight-carSeat.CFrame.UpVector*2).Magnitude<.001,"Car body height did not update live")
 controls["Car body height"]:SetValue(0)
 controls["Exit Car"]:Click();hum.SeatPart=nil;carSeat.Occupant=nil;pump(20);fireFrame(.05)
-assert(car.enabled and #car.toys==32,"Exiting the car destroyed the construction")
+assert(car.enabled and #car.toys==52,"Exiting the car destroyed the construction")
 controls["Enter Car"]:Click();pump(20)
 assert(hum.SeatPart==carSeat,"Enter Car did not return to the tractor")
 local carBumper
 for _,entry in ipairs(car.toys)do if entry.toy.Name=="PalletLightBrown"then carBumper=entry.toy;break end end
 local carRepairHome=root.CFrame
 carBumper:Destroy();fireFrame(.1);pump(200);fireFrame(.05)
-assert(car.enabled and #car.toys==32 and not car.repairing and hum.SeatPart==carSeat,"Car repair failed or did not restore the driver")
+assert(car.enabled and #car.toys==52 and not car.repairing and hum.SeatPart==carSeat,"Car repair failed or did not restore the driver")
 assert((root.Position-carRepairHome.Position).Magnitude<.001,"Car repair did not restore the player's position")
 local carConfiguration=Config:snapshot()
 controls["Car speed"]:SetValue(20)
 Config:apply(carConfiguration,true);pump(350)
-assert(car.enabled and car.ready and #car.toys==32 and controls["Car speed"].Value==50 and controls["Car drift mode"].Value==true and controls["Car drift grip"].Value==.9,"Car config did not restore and rebuild")
+assert(car.enabled and car.ready and #car.toys==52 and controls["Car speed"].Value==50 and controls["Car drift mode"].Value==true and controls["Car drift grip"].Value==.9,"Car config did not restore and rebuild")
 disable("Car Suit")
 hum.SeatPart=nil;hum.Jump=false
 spawnFault="throw";controls["Enable Car Suit"]:SetValue(true);pump(100)
 assert(not car.enabled and not car.working and toyCount()==0,"Failed car build left a spawn lock or toys")
 spawnFault=nil;controls["Retry Car Suit"]:Click();pump(350)
-assert(car.enabled and not car.working and #car.toys==32,"Car Retry did not recover from spawn rejection")
+assert(car.enabled and not car.working and #car.toys==52,"Car Retry did not recover from spawn rejection")
 disable("Car Suit")
 hum.SeatPart=nil;hum.Jump=false
 controls["Car speed"]:SetValue(65)
@@ -738,7 +739,7 @@ assert(next(renderBindings)==nil and #FunCleanup==0 and services.UserInputServic
 assert(not PointerState.editing and grabbingScript.Enabled and not playerGui:FindFirstChild("FunalityMouseEditor"),"Unload leaked the mouse editor or left grabbing disabled")
 controls["Enable Wings"]:SetValue(true);pump(10)
 assert(not controller("Wings").enabled and toyCount()==0,"A feature restarted after unload")
-print("PASS: compact Car Suit volume, drift lateral inertia, Space handbrake, actual variable speed, road movement, steering, inward rollers, wheel clearance, void/obstacle stop, repair and config; Cat Mech construction, walking, crouch, jump, tail, lanterns, repair, config and retry; Tail and Kunai capacity; UFO hull, lamp, flight and parking; direct cursor drag and selection; movement arrows; Rotation rings; Done restores grabbing and pointer; Saturn pallet/sparkler/mixed rings and capacity; presets/configs; all existing feature and unload regression checks.")
+print("PASS: five-pallet Car Suit, real GlassBox cabin, one-pallet roof height, drift lateral inertia, Space handbrake, actual variable speed, road movement, steering, inward rollers, wheel clearance, void/obstacle stop, repair and config; Cat Mech construction, walking, crouch, jump, tail, lanterns, repair, config and retry; Tail and Kunai capacity; UFO hull, lamp, flight and parking; direct cursor drag and selection; movement arrows; Rotation rings; Done restores grabbing and pointer; Saturn pallet/sparkler/mixed rings and capacity; presets/configs; all existing feature and unload regression checks.")
 `;
 const mock=fs.readFileSync('work/mock-json.luau','utf8')+'\n'+fs.readFileSync('work/mock-roblox.luau','utf8');
 const reboot=`

@@ -11724,7 +11724,7 @@ local ctx=Rig.new("Car Suit",main);ctx.followOwnedSlots=true
 local slots={}
 local tractor,seat,drivePart
 local wheelSpin,ownerTimer=0,0
-local bodyY,wheelRadius,wheelWidth,wheelbase=0,4,11,10.5
+local bodyY,wheelRadius,wheelWidth,wheelbase=0,4,12,18
 local measuredRadius=4
 local roadFrame,roadY,driveSpeed,steer= nil,nil,0,0
 local roadVelocity=Vector3.zero
@@ -11844,6 +11844,12 @@ local function alignRoller(_,toy,part,attachment)
     attachment.CFrame=part.CFrame:ToObjectSpace(CFrame.fromMatrix(bounds.Position,right,normal,right:Cross(normal)))
     measuredRadius=math.max(values[index%3+1],values[(index+1)%3+1])*.5
 end
+local glassSize=Vector3.new(6,6,6)
+local function alignGlass(_,toy,part,attachment)
+    local bounds,size=toy:GetBoundingBox()
+    glassSize=size
+    attachment.CFrame=part.CFrame:ToObjectSpace(bounds)
+end
 local function roadParams()
     local exclude={tractor}
     for _,player in ipairs(Players:GetPlayers())do if player.Character then table.insert(exclude,player.Character)end end
@@ -11903,7 +11909,7 @@ local function drive(dt)
         local delta=roadVelocity*dt
         for _,side in ipairs({-1,0,1})do
             local origin=current.Position+rotation.RightVector*(side*8)
-            local wall=Workspace:Raycast(origin,delta+roadVelocity.Unit*20,params)
+            local wall=Workspace:Raycast(origin,delta+roadVelocity.Unit*30,params)
             if wall and wall.Normal.Y<.55 then floor=nil;break end
         end
     end
@@ -11945,6 +11951,10 @@ local function update(dt)
             slot.part.CFrame=seat.CFrame*CFrame.new(slot.side*wheelWidth,-3,slot.front and -wheelbase or wheelbase)
                 *CFrame.Angles(0,slot.front and -steering or 0,0)
                 *CFrame.Angles(wheelSpin,0,0)*CFrame.Angles(0,0,slot.side*math.pi/2)
+        elseif slot.kind=="glass"then
+            local stepX=math.min(glassSize.X-.1,5.675)
+            local stepZ=math.min(glassSize.Z-.1,6)
+            slot.part.CFrame=base*CFrame.new((slot.column-2.5)*stepX,9.65-glassSize.Y*.5,(slot.row-2)*stepZ+3)
         else slot.part.CFrame=base*slot.localFrame end
     end
     ctx:followSlots(slots,dt)
@@ -11957,7 +11967,7 @@ ctx.onStop=function()
     table.clear(slots);tractor=nil;seat=nil;drivePart=nil
     ctx.ready=false;wheelSpin=0;ownerTimer=0
     roadFrame=nil;roadY=nil;driveSpeed=0;steer=0;measuredRadius=4
-    roadVelocity=Vector3.zero;yawRate=0;handbrake=false
+    roadVelocity=Vector3.zero;yawRate=0;handbrake=false;glassSize=Vector3.new(6,6,6)
 end
 ctx:bindToggle(main,function(gen)
     for _,other in ipairs(FunControllers)do
@@ -11985,30 +11995,34 @@ ctx:bindToggle(main,function(gen)
         end
     end
     ctx:property(seat,"MaxSpeed",maxSpeed)
-    -- Short wheelbase, raised cabin and upright doors give the body real volume.
-    for _,x in ipairs({-4.5,4.5})do
-        for _,z in ipairs({-10,0,10})do add("floor","PalletLightBrown",CFrame.new(x,-1.7,z))end
-        add("hood","PalletLightBrown",CFrame.new(x,3.5,-13)*CFrame.Angles(math.rad(-3),0,0))
-        add("trunk","PalletLightBrown",CFrame.new(x,3.5,13))
-        add("roof","PalletLightBrown",CFrame.new(x,11,1))
-        add("windscreen","PalletLightBrown",CFrame.new(x,7,-5)*CFrame.Angles(math.rad(55),0,0))
-        add("rearwindow","PalletLightBrown",CFrame.new(x,7,9)*CFrame.Angles(math.rad(-55),0,0))
-        for _,z in ipairs({-18,18})do add("bumper","PalletLightBrown",CFrame.new(x,.1,z)*CFrame.Angles(math.pi/2,0,0))end
+    -- Five full pallet spans long; roof-to-floor height is one pallet edge.
+    local unit=11.35
+    local bottom=-1.7
+    local roof=bottom+unit
+    for _,x in ipairs({-unit*.5,unit*.5})do
+        for i=-2,2 do add("floor","PalletLightBrown",CFrame.new(x,bottom,i*unit))end
+        for _,z in ipairs({-unit*2,-unit})do add("hood","PalletLightBrown",CFrame.new(x,2,z))end
+        add("trunk","PalletLightBrown",CFrame.new(x,2,unit*2))
+        for _,z in ipairs({0,unit})do add("roof","PalletLightBrown",CFrame.new(x,roof,z))end
+        for _,z in ipairs({-unit*2.5,unit*2.5})do
+            add("bumper","PalletLightBrown",CFrame.new(x,1.3,z)*CFrame.Angles(math.pi/2,0,0))
+        end
     end
     for _,side in ipairs({-1,1})do
-        for _,z in ipairs({-10,0,10})do
-            add("side","PalletLightBrown",CFrame.new(side*9,2.5,z)*CFrame.Angles(0,0,side*math.rad(80)))
+        for i=-2,2 do
+            add("side","PalletLightBrown",CFrame.new(side*unit,1.3,i*unit)*CFrame.Angles(0,0,side*math.rad(75)))
         end
-        for _,front in ipairs({true,false})do
-            add("wheel","RollerGrayPurple",nil,{side=side,front=front})
-        end
+        for _,front in ipairs({true,false})do add("wheel","RollerGrayPurple",nil,{side=side,front=front})end
     end
-    -- A single transverse ladder keeps the spoiler small relative to the body.
-    add("spoiler","LadderLightBrown",segmentFrame(Vector3.new(-9,7,15.5),Vector3.new(9,7,15.5),Vector3.yAxis))
+    -- Tile real glass boxes; the source models keep their original dimensions.
+    for column=1,4 do for row=1,3 do
+        add("glass","GlassBoxGray",nil,{column=column,row=row})
+    end end
+    add("spoiler","LadderLightBrown",segmentFrame(Vector3.new(-9,6.5,unit*2.2),Vector3.new(9,6.5,unit*2.2),Vector3.yAxis))
     update(0);ctx:step(RunService.PreSimulation or RunService.Heartbeat,update)
     for i,slot in ipairs(slots)do
         ctx:statusText("building "..i.."/"..#slots)
-        ctx:attach(slot,slot.name,gen,slot.kind=="spoiler"and alignToyLength or(slot.kind=="wheel"and alignRoller or alignToyPanel))
+        ctx:attach(slot,slot.name,gen,slot.kind=="spoiler"and alignToyLength or(slot.kind=="wheel"and alignRoller or(slot.kind=="glass"and alignGlass or alignToyPanel)))
         slot.building=false
     end
     local support=groundAt(seat.Position,roadParams())
@@ -12052,13 +12066,13 @@ sectionSlider(options,"Car speed",10,180,65,function(v)
     maxSpeed=v;if seat and seat.Parent then ctx:property(seat,"MaxSpeed",v)end
 end)
 sectionSlider(options,"Car body height",-5,12,0,function(v)bodyY=v end,1)
-sectionSlider(options,"Car wheel spacing",6,20,11,function(v)wheelWidth=v end,1)
-sectionSlider(options,"Car wheelbase",6,24,10.5,function(v)wheelbase=v end,1)
+sectionSlider(options,"Car wheel spacing",6,20,12,function(v)wheelWidth=v end,1)
+sectionSlider(options,"Car wheelbase",6,24,18,function(v)wheelbase=v end,1)
 sectionSlider(options,"Car wheel roll radius",1,8,4,function(v)wheelRadius=v end,1)
 sectionSlider(options,"Car acceleration",1,10,4,function(v)acceleration=v end,1)
 sectionSlider(options,"Car steering response",.5,2.5,1.6,function(v)turnResponse=v end,1)
 sectionSlider(options,"Car drift grip",.3,5,1.3,function(v)driftGrip=v end,1)
-main:AddParagraph({Name="Driving",Content="Compact three-dimensional sedan: 26 pallets, 1 ladder spoiler, 4 round Rollers and a real tractor seat. Higher cabin and upright doors replace the flat stretched body. Close menu: WASD to drive; Space is handbrake and does not eject the driver. Drift mode preserves lateral momentum; lower drift grip means longer slides. Speed 10-180 and acceleration/steering update live. Menu or exit parks the car. Ground/obstacle protection remains active. Compact defaults: wheel spacing 11, wheelbase 10.5."})
+main:AddParagraph({Name="Driving",Content="Five-pallet-long sedan with roughly one pallet of roof-to-floor height: 34 pallets, 12 GlassBoxGray window boxes, 1 ladder spoiler, 4 round Rollers and a real tractor seat. Glass windows replace the opaque pallet windscreens. WASD to drive; Space handbrake. Drift mode, speed, acceleration and grip remain adjustable. Road protection stays active. Wheel defaults: spacing 12, wheelbase 18. Rebuild the car after updating; old configs can retain previous wheel positions."})
 end
 
 if FunalityBoot then FunalityBoot:stage("UFO")end
