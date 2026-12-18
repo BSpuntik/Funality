@@ -10184,17 +10184,53 @@ local function surfaceFrame(position,look,up)
 end
 local function params()
     local exclude={character}
+    for _,player in ipairs(Players:GetPlayers())do if player.Character and player.Character~=character then table.insert(exclude,player.Character)end end
     for _,controller in ipairs(FunControllers)do
         for _,entry in ipairs(controller.toys)do table.insert(exclude,entry.toy)end
         for _,object in ipairs(controller.resources)do if typeof(object)=="Instance"then table.insert(exclude,object)end end
     end
     local p=RaycastParams.new();p.FilterType=Enum.RaycastFilterType.Exclude;p.FilterDescendantsInstances=exclude
     p.IgnoreWater=true;p.RespectCanCollide=true
+    if root then pcall(function()p.CollisionGroup=root.CollisionGroup end)end
     return p
+end
+local function validHit(hit)
+    if not hit then return false end
+    local position=hit.Position
+    if position.X~=position.X or position.Y~=position.Y or position.Z~=position.Z or position.Magnitude>1e8 then return false end
+    local boundary=Workspace.FallenPartsDestroyHeight
+    -- Some place scripts disable the destruction boundary using NaN/infinity.
+    if type(boundary)=="number"and boundary==boundary and math.abs(boundary)<1e8 and position.Y<=boundary then return false end
+    local part=hit.Instance
+    if part and part:IsA("BasePart")and not part.CanCollide and part.Transparency>=.99 then return false end
+    return hit.Normal.Magnitude>.01
 end
 local function probe(origin,direction,p)
     local hit=Workspace:Raycast(origin,direction,p)
-    if hit and hit.Position.Y>Workspace.FallenPartsDestroyHeight+25 then return hit end
+    if validHit(hit)then return hit end
+    -- Spider-style query fallback for map parts excluded by collision rules.
+    local respect,group=p.RespectCanCollide,p.CollisionGroup
+    p.RespectCanCollide=false
+    pcall(function()p.CollisionGroup="Default"end)
+    hit=Workspace:Raycast(origin,direction,p)
+    p.RespectCanCollide=respect
+    if group then pcall(function()p.CollisionGroup=group end)end
+    if validHit(hit)then return hit end
+end
+local function startingSurface(gen)
+    local offsets={Vector3.zero,Vector3.new(3,0,0),Vector3.new(-3,0,0),Vector3.new(0,0,3),Vector3.new(0,0,-3)}
+    local deadline=os.clock()+2
+    repeat
+        ctx:check(gen)
+        local p=params()
+        for _,offset in ipairs(offsets)do
+            local hit=probe(root.Position+offset+Vector3.new(0,12,0),Vector3.new(0,-1024,0),p)
+            if hit and hit.Normal.Y>.3 then return hit end
+        end
+        ctx:statusText("waiting for map surface")
+        task.wait(.1)
+    until os.clock()>deadline
+    error(string.format("No map surface found below Y=%.1f (group %s, destruction boundary %s). Move onto the map and Retry.",root.Position.Y,tostring(root.CollisionGroup),tostring(Workspace.FallenPartsDestroyHeight)),0)
 end
 local function moveInput()
     if Window.Toggle~=false or PointerState.editing or input:GetFocusedTextBox()then return Vector3.zero end
@@ -10340,11 +10376,10 @@ ctx:bindToggle(main,function(gen)
     root=characterRoot();character=LocalPlayer.Character;hum=character and character:FindFirstChildOfClass("Humanoid")
     assert(root and hum,"Character is not ready.")
     local ok,enabled=pcall(function()return hum:GetStateEnabled(Enum.HumanoidStateType.Jumping)end);jumpWasEnabled=not ok or enabled
+    local hit=startingSurface(gen)
     ctx:property(hum,"PlatformStand",true);ctx:property(hum,"AutoRotate",false)
     ctx:property(hum,"JumpPower",0);ctx:property(hum,"JumpHeight",0);hum:SetStateEnabled(Enum.HumanoidStateType.Jumping,false)
     for _,part in ipairs(character:GetDescendants())do if part:IsA("BasePart")then ctx:property(part,"CanCollide",false)end end
-    local hit=probe(root.Position+Vector3.new(0,5,0),Vector3.new(0,-100,0),params())
-    assert(hit,"No supporting surface found. Move to solid ground and Retry.")
     contact=hit.Position;normal=hit.Normal;forward=projected(root.CFrame.LookVector,normal)or Vector3.new(0,0,-1)
     headFrame=surfaceFrame(contact+normal*height,forward,normal)
     for i=segments+4,0,-1 do table.insert(history,1,{at=-i*spacing,frame=headFrame*CFrame.new(0,0,i*spacing)})end

@@ -8,7 +8,13 @@ local originalJumpHeight=hum.JumpHeight
 root.CFrame=CFrame.new(0,3,0);hum.Jump=false
 centipedeTestSurface=true
 Window:SetVisible(true)
+local originalBoundary=world.FallenPartsDestroyHeight
+world.FallenPartsDestroyHeight=0/0
+centipedeCollisionMiss=true
 local centipede=enable("Centipede")
+assert(centipede.enabled,"Query-only floor or NaN destruction boundary prevented startup")
+centipedeCollisionMiss=false
+world.FallenPartsDestroyHeight=originalBoundary
 assert(#centipede.toys==32 and hum.PlatformStand and not hum.AutoRotate,"Centipede did not initialize its body and movement")
 local bodyParts,legParts=0,0
 local bodies={}
@@ -81,6 +87,12 @@ assert(not centipede.enabled and not centipede.working and toyCount()==0 and not
 spawnFault=nil;controls["Retry Centipede"]:Click();pump(350)
 assert(centipede.enabled and #centipede.toys==32,"Centipede could not retry a rejected spawn")
 disable("Centipede")
+root.CFrame=originalRoot
+local beforeNoGroundPlatform=hum.PlatformStand
+centipedeTestSurface=true;centipedeVoid=true
+controls["Enable Centipede"]:SetValue(true);pump(100)
+assert(not centipede.enabled and not centipede.working and hum.PlatformStand==beforeNoGroundPlatform and toyCount()==0,"Missing ground left normal physics disabled or spawned toys")
+centipedeVoid=false;centipedeTestSurface=false
 root.CFrame=originalRoot
 Window:SetVisible(true)
 print("PASS: Centipede real body/legs/antennae, no jump, stepping, smoothed turns, curved body, wall-to-roof climbing, gap hold, settings, repair, retry and movement restoration.")

@@ -248,8 +248,10 @@ world.CurrentCamera={CFrame=CFrame.new(0,10,20),CameraType=Enum.CameraType.Custo
 local mockRoadVoid,mockRoadWall=false,false
 local centipedeTestSurface=false
 local centipedeVoid=false
+local centipedeCollisionMiss=false
 function world:Raycast(origin,direction,params)
-    if centipedeTestSurface and params and params.RespectCanCollide and params.FilterType~=Enum.RaycastFilterType.Include then
+    if centipedeTestSurface and params and params.FilterType~=Enum.RaycastFilterType.Include then
+        if centipedeCollisionMiss and params.RespectCanCollide then return end
         if centipedeVoid then return end
         local nearest,result=2,nil
         local function candidate(t,normal)
