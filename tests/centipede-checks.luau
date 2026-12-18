@@ -27,6 +27,21 @@ local function connectedBody(count,spacing)
         assert(a.LookVector:Dot(b.LookVector)>-.1,"Centipede joint folded over")
     end
 end
+local function straightLegs()
+    local frames,uppers,lowers={},{},{}
+    for _,part in ipairs(world:GetChildren())do
+        if part.Name=="FunalityCentipedebody"then table.insert(frames,part.CFrame)
+        elseif part.Name=="FunalityCentipedeupper"then table.insert(uppers,part)
+        elseif part.Name=="FunalityCentipedelower"then table.insert(lowers,part)end
+    end
+    for _,parts in ipairs({uppers,lowers})do
+        for i,part in ipairs(parts)do
+            local forward=frames[math.ceil(i/2)].LookVector
+            assert(math.abs(part.CFrame.LookVector:Dot(forward))<.001,"Ladder twisted out of its segment's leg plane")
+            assert(math.abs(part.CFrame.UpVector:Dot(forward))<.001,"Ladder roll flipped into a world axis")
+        end
+    end
+end
 local bodyParts,legParts=0,0
 local bodies={}
 for _,entry in ipairs(centipede.toys)do
@@ -41,7 +56,7 @@ local firstKnee
 for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCentipedeupper"then firstKnee=part;break end end
 local oldKnee=firstKnee.CFrame
 controls["Centipede knee angle"]:SetValue(65);fireFrame(.05)
-assert(firstKnee.CFrame.LookVector:Dot(oldKnee.LookVector)<.99,"Big knee angle has no effect")
+assert((firstKnee.Position-oldKnee.Position).Magnitude>.5,"Big knee angle has no effect")
 controls["Centipede knee angle"]:SetValue(22);fireFrame(.05)
 assert(hum.JumpPower==0 and hum.JumpHeight==0,"Centipede permits jumping")
 hum.Jump=true;fireFrame(.05);assert(hum.Jump==false,"Jump input was not cleared")
@@ -52,6 +67,7 @@ pressedKeys[Enum.KeyCode.W]=true
 local planted={}
 for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCentipedelower"then table.insert(planted,{part=part,frame=part.CFrame,toe=part.Position+part.CFrame.LookVector*11})end end
 for i=1,10 do fireFrame(.05)end
+straightLegs()
 assert(root.Position.Z<resting.Z-2,"Centipede does not move with WASD")
 local changed=0
 for _,entry in ipairs(planted)do if(entry.part.Position-entry.frame.Position).Magnitude>.1 then changed+=1 end end
@@ -59,9 +75,9 @@ assert(changed>0,"Centipede ladder legs do not step")
 local steppedFeet=0
 for _,entry in ipairs(planted)do
     local toe=entry.part.Position+entry.part.CFrame.LookVector*11
-    if(toe-entry.toe).Magnitude>.2 then steppedFeet+=1 end
+    if entry.part.CFrame.LookVector:Dot(entry.frame.LookVector)<.99999 then steppedFeet+=1 end
 end
-assert(steppedFeet>0 and steppedFeet<#planted,"All centipede feet move together instead of alternating planted and stepping legs")
+assert(steppedFeet>0 and steppedFeet<#planted,"Legs do not alternate their lift while keeping a straight local stance")
 local oldLook=root.CFrame.LookVector
 pressedKeys[Enum.KeyCode.W]=nil;pressedKeys[Enum.KeyCode.D]=true
 fireFrame(1/60)
@@ -80,6 +96,19 @@ local fast=travelAt(500)
 assert(fast>slow*8,"Centipede speed setting does not reach the 40-500 range")
 assert(fast>180,"High speed still loses most travel distance to smoothing")
 controls["Centipede speed"]:SetValue(40)
+local rivalFolder=Instance.new("Folder",world);rivalFolder.Name="OtherPlayerSpawnedInToys"
+local rivalToy=Instance.new("Part",rivalFolder);rivalToy.Anchored=true;rivalToy.Size=Vector3.new(20,30,20)
+local homeToy=Instance.new("Part",plotItems);homeToy.Anchored=true;homeToy.Size=Vector3.new(20,30,20)
+local looseToy=Instance.new("Part",world);looseToy.Anchored=false
+centipedeObstacles={rivalToy,homeToy,looseToy};centipedeBumps=true
+local beforeBumps=root.Position
+for i=1,15 do
+    fireFrame(.05);straightLegs()
+    assert(math.abs(root.Position.Y-14)<.001 and root.CFrame.UpVector.Y>.999,"Toys or small bumps changed Centipede's surface")
+end
+assert(root.Position.X>beforeBumps.X+20,"Ignoring toys prevented movement")
+centipedeBumps=false;centipedeObstacles={}
+rivalFolder:Destroy();homeToy:Destroy();looseToy:Destroy()
 pressedKeys[Enum.KeyCode.D]=nil
 local safeFrame=root.CFrame
 centipedeVoid=true;pressedKeys[Enum.KeyCode.W]=true
@@ -99,6 +128,7 @@ for i=1,240 do
     fireFrame(.05)
     assert((root.Position-beforeStep).Magnitude<=2.001,"Wall transition teleported the head")
     connectedBody(6,10)
+    straightLegs()
     local frames={}
     for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCentipedebody"then table.insert(frames,part.CFrame)end end
     for j,frame in ipairs(frames)do if frame.UpVector.Z>.6 and not wallArrival[j]then wallArrival[j]=i end end
@@ -168,14 +198,21 @@ connectedBody(6,10)
 local firstLeg
 for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCentipedeupper"then firstLeg=part;break end end
 local oldLeg=firstLeg.CFrame
+straightLegs()
 controls["Centipede leg height"]:SetValue(4);fireFrame(.05)
 assert((firstLeg.Position-oldLeg.Position).Magnitude>.5,"Leg height control has no effect")
 oldLeg=firstLeg.CFrame
 controls["Centipede leg angle"]:SetValue(60);fireFrame(.05)
 assert(firstLeg.CFrame.LookVector:Dot(oldLeg.LookVector)<.99,"Leg angle cannot be changed while standing")
-controls["Centipede height"]:SetValue(20);for i=1,10 do fireFrame(.05)end
+controls["Centipede body height (studs)"]:SetValue("20")
+fireFrame(.05)
+assert(root.Position.Y>14 and root.Position.Y<19,"Body height changed abruptly instead of smoothing")
+for i=1,10 do fireFrame(.05)end
 assert(math.abs(root.Position.Y-20)<.001,"Body height control has no effect")
 for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCentipedebody"then assert(math.abs(part.Position.Y-20)<.001,"Body height did not update rear segments while standing")end end
+assert(controls["Centipede height"].Value==20,"Numeric body-height input did not update the saved slider")
+controls["Centipede body height (studs)"]:SetValue("invalid")
+assert(controls["Centipede height"].Value==20,"Invalid numeric height corrupted the setting")
 controls["Centipede height"]:SetValue(14)
 controls["Centipede leg height"]:SetValue(-.5)
 controls["Centipede leg angle"]:SetValue(0)

@@ -249,17 +249,27 @@ local mockRoadVoid,mockRoadWall=false,false
 local centipedeTestSurface=false
 local centipedeVoid=false
 local centipedeCollisionMiss=false
+local centipedeObstacles={}
+local centipedeBumps=false
 function world:Raycast(origin,direction,params)
     if centipedeTestSurface and params and params.FilterType~=Enum.RaycastFilterType.Include then
         if centipedeCollisionMiss and params.RespectCanCollide then return end
         if centipedeVoid then return end
+        for _,obstacle in ipairs(centipedeObstacles)do
+            local excluded=false
+            for _,ancestor in ipairs(params.FilterDescendantsInstances or{})do
+                if obstacle==ancestor or obstacle:IsDescendantOf(ancestor)then excluded=true;break end
+            end
+            if not excluded then return{Instance=obstacle,Position=origin+direction*.2,Normal=-direction.Unit}end
+        end
         local nearest,result=2,nil
         local function candidate(t,normal)
             if t>=0 and t<=1 and t<nearest then nearest=t;result={Position=origin+direction*t,Normal=normal}end
         end
         if direction.Y<-.00001 then
-            local floor=-origin.Y/direction.Y;local point=origin+direction*floor
-            if point.Z>=-30 then candidate(floor,Vector3.yAxis)end
+            local floorY=centipedeBumps and(math.sin(origin.X*4)>0 and 1.2 or -1.2)or 0
+            local floor=(floorY-origin.Y)/direction.Y;local point=origin+direction*floor
+            if point.Z>=-30 then candidate(floor,centipedeBumps and Vector3.new(.05,1,0).Unit or Vector3.yAxis)end
             local roof=(30-origin.Y)/direction.Y;point=origin+direction*roof
             if point.Z<=-30 then candidate(roof,Vector3.yAxis)end
         end

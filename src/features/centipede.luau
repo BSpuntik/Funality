@@ -5,13 +5,17 @@ local options=tab:AddSection({Name="Body and gait",Position="right"})
 local ctx=Rig.new("Centipede",main);ctx.followOwnedSlots=true;ctx.followMaxLinearVelocity=600
 local input=game:GetService("UserInputService")
 local segments,spacing,speed,height=6,10,80,14
+local targetHeight=14
 local turnResponse,stepTime,stepHeight,stride=8,.24,5,8
+local bodyResponse=10
 local legHeight,legAngle,kneeAngle=-.5,0,22
+local gaitMotion=0
 local climb=true
 local mode="Big"
 local buildingAtHome=false
 local function needsHouse()return mode=="Big"or segments>6 or spacing>10 end
 local slots,legs,path={},{},{}
+local previousBody={}
 local root,hum,character
 local contact,normal,supportNormal,forward,headFrame
 local transition
@@ -33,6 +37,9 @@ local function surfaceFrame(position,look,up)
 end
 local function params()
     local exclude={character}
+    for _,object in ipairs(Workspace:GetChildren())do
+        if object.Name=="PlotItems"or object.Name:match("SpawnedInToys$")then table.insert(exclude,object)end
+    end
     for _,player in ipairs(Players:GetPlayers())do if player.Character and player.Character~=character then table.insert(exclude,player.Character)end end
     for _,controller in ipairs(FunControllers)do
         for _,entry in ipairs(controller.toys)do table.insert(exclude,entry.toy)end
@@ -51,17 +58,27 @@ local function validHit(hit)
     -- Some place scripts disable the destruction boundary using NaN/infinity.
     if type(boundary)=="number"and boundary==boundary and math.abs(boundary)<1e8 and position.Y<=boundary then return false end
     local part=hit.Instance
+    if part and part:IsA("BasePart")and not part.Anchored then return false end
     if part and part:IsA("BasePart")and not part.CanCollide and part.Transparency>=.99 then return false end
     return hit.Normal.Magnitude>.01
 end
 local function probe(origin,direction,p)
-    local hit=Workspace:Raycast(origin,direction,p)
+    local function cast()
+        for _=1,12 do
+            local hit=Workspace:Raycast(origin,direction,p)
+            if not hit or validHit(hit)then return hit end
+            if not hit.Instance then return end
+            local exclude=p.FilterDescendantsInstances
+            table.insert(exclude,hit.Instance);p.FilterDescendantsInstances=exclude
+        end
+    end
+    local hit=cast()
     if validHit(hit)then return hit end
     -- Spider-style query fallback for map parts excluded by collision rules.
     local respect,group=p.RespectCanCollide,p.CollisionGroup
     p.RespectCanCollide=false
     pcall(function()p.CollisionGroup="Default"end)
-    hit=Workspace:Raycast(origin,direction,p)
+    hit=cast()
     p.RespectCanCollide=respect
     if group then pcall(function()p.CollisionGroup=group end)end
     if validHit(hit)then return hit end
@@ -97,7 +114,7 @@ local function moveInput()
     end
     return v.Magnitude>1 and v.Unit or v
 end
-local function bodyFrames()
+local function bodyFrames(dt)
     -- Walk backward along the head's route, intersecting each link's sphere.
     -- Historical surface normals keep the tail on its own floor/wall surface.
     local frames={headFrame}
@@ -135,9 +152,16 @@ local function bodyFrames()
         end
         endpoint=anchor-look*spacing
         up=projected(up or previous.UpVector,look)or projected(previous.UpVector,look)or Vector3.yAxis
+        local candidate=surfaceFrame((anchor+endpoint)*.5,look,up)
+        if previousBody[i]and dt>0 then
+            local blended=previousBody[i]:Lerp(candidate,1-math.exp(-bodyResponse*dt))
+            look=blended.LookVector;up=blended.UpVector
+            endpoint=anchor-look*spacing
+        end
         frames[i]=surfaceFrame((anchor+endpoint)*.5,look,up)
         anchor=endpoint
     end
+    previousBody=frames
     return frames
 end
 local function recordPath()
@@ -155,21 +179,22 @@ local function recordPath()
         end
     end
 end
-local function footGoal(frame,side,p)
+local function legDirection(frame,side)
     local angle=math.rad(legAngle)
-    local outward=frame.RightVector*side*math.cos(angle)+frame.LookVector*math.sin(angle)
-    local width=mode=="Mini"and(4+math.sqrt(math.max(1,ladderLength^2-(height+legHeight)^2)))or 24
-    local point=frame.Position+outward*width-frame.UpVector*height
-    local hit=probe(point+frame.UpVector*(height+6),-frame.UpVector*(height+24),p)
-    return hit and hit.Position+hit.Normal*.3 or point
+    return frame.RightVector*side*math.cos(angle)+frame.LookVector*math.sin(angle)
 end
-local function solveLeg(hip,foot,outward)
+local function legFrame(a,b,up,outward)
+    local axis=(b-a).Unit
+    local planeNormal=outward:Cross(up).Unit
+    -- Keep ladder roll in the segment's own plane, including near-vertical legs.
+    return CFrame.lookAt((a+b)*.5,b,planeNormal:Cross(axis).Unit)
+end
+local function solveLeg(hip,foot,outward,up)
     local delta=foot-hip
     local reach=math.clamp(delta.Magnitude,.01,ladderLength*1.98)
-    local axis=delta.Magnitude>.001 and delta.Unit or -normal
+    local axis=delta.Magnitude>.001 and delta.Unit or -up
     local tip=hip+axis*reach
-    local bend=projected(outward,axis)or projected(normal,axis)or Vector3.xAxis
-    bend=CFrame.fromAxisAngle(axis,math.rad(kneeAngle))*bend
+    local bend=projected(outward,axis)or projected(up,axis)or Vector3.xAxis
     local knee=(hip+tip)*.5+bend*math.sqrt(math.max(0,ladderLength^2-(reach*.5)^2))
     return knee,tip
 end
@@ -184,7 +209,9 @@ local function advance(dt,p)
         local direction=move.Unit
         local candidate=contact+direction*speed*dt
         local wall=climb and probe(contact+supportNormal*height,direction*(height+speed*dt),p)
-        if wall and wall.Normal:Dot(supportNormal)<.65 then
+        local wallPart=wall and wall.Instance
+        local tallWall=not wallPart or not wallPart:IsA("BasePart")or wallPart.Size.Y>=12
+        if wall and tallWall and wall.Normal:Dot(supportNormal)<.65 then
             nextContact=wall.Position;nextNormal=wall.Normal
             look=projected(direction,nextNormal)or projected(supportNormal,nextNormal)or forward
         else
@@ -194,6 +221,11 @@ local function advance(dt,p)
             end
             if support and(climb or support.Normal.Y>.55)then
                 nextContact=support.Position;nextNormal=support.Normal
+                if support.Normal:Dot(supportNormal)>.94 then
+                    nextNormal=supportNormal
+                    local bump=(support.Position-candidate):Dot(supportNormal)
+                    if math.abs(bump)<=2.5 then nextContact=candidate end
+                end
                 look=projected(direction,nextNormal)or forward
             end
         end
@@ -223,6 +255,14 @@ end
 local function update(dt)
     assert(root and root.Parent and LocalPlayer.Character==character,"Character changed. Retry Centipede.")
     if buildingAtHome then return end
+    if height~=targetHeight then
+        local newHeight=height+(targetHeight-height)*(1-math.exp(-12*dt))
+        if math.abs(targetHeight-newHeight)<.02 then newHeight=targetHeight end
+        local delta=newHeight-height;height=newHeight
+        headFrame=surfaceFrame(headFrame.Position+supportNormal*delta,headFrame.LookVector,headFrame.UpVector)
+        for _,point in ipairs(path)do point.position+=point.up*delta end
+        for i,frame in ipairs(previousBody)do previousBody[i]=surfaceFrame(frame.Position+frame.UpVector*delta,frame.LookVector,frame.UpVector)end
+    end
     hum.Jump=false
     local p=params()
     -- Bounded travel steps keep a 500-stud/s controller from skipping walls.
@@ -230,32 +270,29 @@ local function update(dt)
     local advanced=0
     for _=1,steps do advanced+=advance(dt/steps,p)end
     root.CFrame=headFrame;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
-    local body=bodyFrames()
+    local body=bodyFrames(dt)
     local cycle=distance/math.max(1,stride*3)
+    local moving=advanced>.001 and dt>0
+    gaitMotion+=( (moving and 1 or 0)-gaitMotion)*(1-math.exp(-16*dt))
     for _,leg in ipairs(legs)do
         local frame=body[leg.index]
         local hip=frame.Position+frame.RightVector*leg.side*4+frame.UpVector*legHeight
-        local goal=footGoal(frame,leg.side,p)
         local phase=(cycle-(leg.index-1)/segments+(leg.side>0 and .5 or 0))%1
-        local previousPhase=leg.phase;leg.phase=phase
-        local startStep=advanced>.001 and previousPhase and phase<previousPhase
-        if not leg.foot then leg.foot=goal end
-        if not leg.step and(startStep or(leg.foot-goal).Magnitude>spacing*3)then
-            leg.step={from=leg.foot,to=goal,progress=0}
-        end
-        if leg.step then
-            local step=leg.step;step.progress=math.min(1,step.progress+dt/stepTime)
-            leg.foot=step.from:Lerp(step.to,step.progress)+frame.UpVector*math.sin(math.pi*step.progress)*stepHeight
-            if step.progress>=1 then leg.foot=step.to;leg.step=nil end
-        end
+        local swing=math.clamp(stepTime,.1,.6)
+        local lift=phase<swing and math.sin(math.pi*phase/swing)*stepHeight*gaitMotion or 0
+        local outward=legDirection(frame,leg.side)
+        local drop=height+legHeight-lift
         if mode=="Mini"then
-            local direction=leg.foot-hip
-            local tip=hip+(direction.Magnitude>.001 and direction.Unit or -frame.UpVector)*ladderLength
-            leg.upper.part.CFrame=segmentFrame(hip,tip,frame.UpVector)
+            drop=math.clamp(drop,-ladderLength*.85,ladderLength*.95)
+            local reach=math.sqrt(math.max(.01,ladderLength^2-drop^2))
+            local tip=hip+outward*reach-frame.UpVector*drop
+            leg.upper.part.CFrame=legFrame(hip,tip,frame.UpVector,outward)
         else
-            local knee,tip=solveLeg(hip,leg.foot,frame.RightVector*leg.side+frame.UpVector*.4)
-            leg.upper.part.CFrame=segmentFrame(hip,knee,frame.UpVector)
-            leg.lower.part.CFrame=segmentFrame(knee,tip,frame.UpVector)
+            local reach=ladderLength*1.6*math.cos(math.rad(kneeAngle))
+            local foot=hip+outward*reach-frame.UpVector*drop
+            local knee,tip=solveLeg(hip,foot,outward+frame.UpVector*.4,frame.UpVector)
+            leg.upper.part.CFrame=legFrame(hip,knee,frame.UpVector,outward)
+            leg.lower.part.CFrame=legFrame(knee,tip,frame.UpVector,outward)
         end
     end
     for _,slot in ipairs(slots)do
@@ -274,8 +311,11 @@ local function add(kind,name,extra)
     table.insert(slots,slot);return slot
 end
 local function alignLadder(_,toy,part,attachment)
-    alignToyLength(nil,toy,part,attachment)
-    local _,size=toy:GetBoundingBox();ladderLength=math.max(size.X,size.Y,size.Z)
+    local bounds,size=toy:GetBoundingBox()
+    local axes={{axis=bounds.RightVector,size=size.X},{axis=bounds.UpVector,size=size.Y},{axis=bounds.LookVector,size=size.Z}}
+    table.sort(axes,function(a,b)return a.size<b.size end)
+    attachment.CFrame=part.CFrame:ToObjectSpace(CFrame.lookAt(bounds.Position,bounds.Position+axes[3].axis,axes[1].axis))
+    ladderLength=axes[3].size
 end
 ctx.prepareToy=function(toy)
     local function prepare(part)if part:IsA("BasePart")then ctx:property(part,"CanCollide",false);ctx:property(part,"CanTouch",false);ctx:property(part,"Massless",true)end end
@@ -304,8 +344,10 @@ ctx.onStop=function()
         root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
     end
     table.clear(slots);table.clear(legs);table.clear(path)
+    table.clear(previousBody)
     root=nil;hum=nil;character=nil;contact=nil;supportNormal=nil;headFrame=nil;transition=nil;distance=0
     ctx.ready=false;buildingAtHome=false
+    gaitMotion=0
 end
 ctx:bindToggle(main,function(gen)
     for _,other in ipairs(FunControllers)do
@@ -316,6 +358,7 @@ ctx:bindToggle(main,function(gen)
     local ok,enabled=pcall(function()return hum:GetStateEnabled(Enum.HumanoidStateType.Jumping)end);jumpWasEnabled=not ok or enabled
     ctx.needsPlot=needsHouse()
     if ctx.needsPlot then ctx:ensurePlot(gen)end
+    height=targetHeight
     local hit=startingSurface(gen)
     ctx:property(hum,"PlatformStand",true);ctx:property(hum,"AutoRotate",false)
     ctx:property(hum,"JumpPower",0);ctx:property(hum,"JumpHeight",0);hum:SetStateEnabled(Enum.HumanoidStateType.Jumping,false)
@@ -345,8 +388,12 @@ end)
 local function rebuild()
     if ctx.enabled or ctx.working then ctx:stop();ctx:sync(false);notify("Centipede","Enable or Retry to rebuild the body.")end
 end
-local function resetFeet()
-    for _,leg in ipairs(legs)do leg.foot=nil;leg.step=nil end
+local function setBodyHeight(value)
+    local v=tonumber(value)
+    if not v or v~=v or math.abs(v)==math.huge then return end
+    v=math.clamp(v,3,40)
+    targetHeight=v
+    if not headFrame then height=v end
 end
 main:AddDropdown({Name="Centipede mode",Values={"Mini","Big"},Default="Big",Multi=false,Callback=function(v)
     if(v=="Mini"or v=="Big")and v~=mode then mode=v;rebuild()end
@@ -354,20 +401,18 @@ end})
 sectionSlider(options,"Centipede segments",3,12,6,function(v)v=math.floor(v);if v~=segments then segments=v;rebuild()end end)
 sectionSlider(options,"Centipede segment spacing",7,14,10,function(v)spacing=v;rebuild()end,1)
 sectionSlider(options,"Centipede speed",40,500,80,function(v)speed=math.clamp(v,40,500)end)
-sectionSlider(options,"Centipede height",3,40,14,function(v)
-    local delta=v-height;height=v
-    if headFrame then
-        headFrame=surfaceFrame(headFrame.Position+supportNormal*delta,headFrame.LookVector,headFrame.UpVector)
-        for _,point in ipairs(path)do point.position+=point.up*delta end
-    end
-    resetFeet()
-end,1)
-sectionSlider(options,"Centipede leg height",-8,8,-.5,function(v)legHeight=v;resetFeet()end,1)
-sectionSlider(options,"Centipede leg angle",-70,70,0,function(v)legAngle=v;resetFeet()end)
+local bodyHeightControl=sectionSlider(options,"Centipede height",3,40,14,setBodyHeight,1)
+options:AddTextbox({Name="Centipede body height (studs)",Numeric=true,Placeholder="3-40 studs",Default="",Persist=false,Finished=true,Callback=function(v)
+    local value=tonumber(v)
+    if value and value==value and math.abs(value)<math.huge then bodyHeightControl:SetValue(math.clamp(value,3,40))end
+end})
+sectionSlider(options,"Centipede leg height",-8,8,-.5,function(v)legHeight=v end,1)
+sectionSlider(options,"Centipede leg angle",-70,70,0,function(v)legAngle=v end)
 sectionSlider(options,"Centipede knee angle",-60,80,22,function(v)kneeAngle=v end)
 sectionSlider(options,"Centipede turn response",3,20,8,function(v)turnResponse=v end,1)
+sectionSlider(options,"Centipede body response",3,25,10,function(v)bodyResponse=v end,1)
 sectionSlider(options,"Centipede step time",.1,.6,.24,function(v)stepTime=v end,2)
 sectionSlider(options,"Centipede step lift",0,20,5,function(v)stepHeight=v end,1)
 options:AddToggle({Name="Centipede wall climbing",Default=true,Callback=function(v)climb=v end})
-main:AddParagraph({Name="Movement",Content="Mini: one ladder per leg; up to 6 segments with spacing up to 10 builds on the spot (default: 6 pallets and 14 ladders). Larger Mini builds in a house. Big: two ladders per leg, always builds in a house (default: 6 pallets and 26 ladders). Mode, segment count and spacing require rebuild. Speed: 40-500 studs/s. Height sets body clearance; leg height sets hip offset; leg angle sweeps the feet forward/back; knee angle bends Big knees; step lift controls foot lift. Legs alternate. Each segment follows its own section of the surface path: the head climbs first while the tail stays on the floor. Close the menu for WASD/mobile movement. Missing support holds position. Jump is disabled; Stop restores movement and collisions."})
+main:AddParagraph({Name="Movement",Content="Mini: one straight ladder per leg; up to 6 segments with spacing up to 10 builds on the spot. Larger Mini and all Big builds use a house. Big: two ladder sections per leg. Mode, segment count and spacing require rebuild. Speed: 40-500 studs/s. Enter body height in studs or use the height slider; changes blend smoothly. Leg height sets hip offset; leg angle sweeps the stance; Big knee angle changes knee bend; step lift raises alternating legs without sideways twisting. Lower body response makes segment turns smoother. Each segment climbs in sequence, leaving the rear on its own surface. Toys are ignored; small surface bumps up to 2.5 studs are skipped. Close the menu for WASD/mobile movement. Jump is disabled; Stop restores movement and collisions."})
 end
