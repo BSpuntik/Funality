@@ -24,7 +24,7 @@ local function connectedBody(count,spacing)
     for i=2,#frames do
         local a,b=frames[i-1],frames[i]
         assert(((a.Position-a.LookVector*spacing*.5)-(b.Position+b.LookVector*spacing*.5)).Magnitude<.001,"Centipede body disconnected during a turn")
-        assert(a.LookVector:Dot(b.LookVector)>=math.cos(math.rad(35))-.001,"Centipede joint folded over")
+        assert(a.LookVector:Dot(b.LookVector)>-.1,"Centipede joint folded over")
     end
 end
 local bodyParts,legParts=0,0
@@ -37,9 +37,16 @@ end
 assert(bodyParts==6 and legParts==26,"Wrong centipede body/ladder counts")
 fireFrame(.05)
 assert(math.abs(root.Position.Y-14)<.001,"Centipede body height is not supported on the floor")
+local firstKnee
+for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCentipedeupper"then firstKnee=part;break end end
+local oldKnee=firstKnee.CFrame
+controls["Centipede knee angle"]:SetValue(65);fireFrame(.05)
+assert(firstKnee.CFrame.LookVector:Dot(oldKnee.LookVector)<.99,"Big knee angle has no effect")
+controls["Centipede knee angle"]:SetValue(22);fireFrame(.05)
 assert(hum.JumpPower==0 and hum.JumpHeight==0,"Centipede permits jumping")
 hum.Jump=true;fireFrame(.05);assert(hum.Jump==false,"Jump input was not cleared")
 local resting=root.CFrame
+controls["Centipede speed"]:SetValue(40)
 Window:SetVisible(false)
 pressedKeys[Enum.KeyCode.W]=true
 local planted={}
@@ -68,10 +75,11 @@ local function travelAt(value)
     for i=1,8 do fireFrame(.05);connectedBody(6,10)end
     return(root.Position-before).Magnitude
 end
-local slow=travelAt(4)
-local fast=travelAt(40)
-assert(fast>slow*4,"Centipede speed setting does not affect walking speed")
-controls["Centipede speed"]:SetValue(18)
+local slow=travelAt(40)
+local fast=travelAt(500)
+assert(fast>slow*8,"Centipede speed setting does not reach the 40-500 range")
+assert(fast>180,"High speed still loses most travel distance to smoothing")
+controls["Centipede speed"]:SetValue(40)
 pressedKeys[Enum.KeyCode.D]=nil
 local safeFrame=root.CFrame
 centipedeVoid=true;pressedKeys[Enum.KeyCode.W]=true
@@ -84,16 +92,43 @@ assert(hum.PlatformStand==originalPlatform and hum.AutoRotate==originalAutoRotat
 root.CFrame=CFrame.new(0,3,0)
 local climbing=enable("Centipede")
 Window:SetVisible(false);pressedKeys[Enum.KeyCode.W]=true
-local touchedWall,reachedRoof=false,false
+local touchedWall,reachedRoof,tailWaited=false,false,false
+local wallArrival={}
 for i=1,240 do
+    local beforeStep=root.Position
     fireFrame(.05)
+    assert((root.Position-beforeStep).Magnitude<=2.001,"Wall transition teleported the head")
+    connectedBody(6,10)
+    local frames={}
+    for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCentipedebody"then table.insert(frames,part.CFrame)end end
+    for j,frame in ipairs(frames)do if frame.UpVector.Z>.6 and not wallArrival[j]then wallArrival[j]=i end end
+    if frames[1].UpVector.Z>.7 and frames[6].UpVector.Y>.95 and math.abs(frames[6].Position.Y-14)<.5 then tailWaited=true end
     if root.CFrame.UpVector.Z>.7 then touchedWall=true end
-    if root.Position.Y>40 and root.Position.Z<-30 and root.CFrame.UpVector.Y>.8 then reachedRoof=true;break end
+    if root.Position.Y>40 and root.Position.Z<-30 and root.CFrame.UpVector.Y>.8 then reachedRoof=true end
+    if reachedRoof and wallArrival[6]then break end
 end
 assert(climbing.enabled and touchedWall,"Centipede did not attach and climb the wall")
 assert(reachedRoof,"Centipede did not cross the wall's top ledge")
+assert(tailWaited,"Rear segments left the floor as soon as the head climbed")
+for i=2,6 do assert(wallArrival[i] and wallArrival[i]>wallArrival[i-1],"Segments did not climb the wall in order: "..i.." at "..tostring(wallArrival[i]).." after "..tostring(wallArrival[i-1]))end
 pressedKeys[Enum.KeyCode.W]=nil
 disable("Centipede")
+controls["Centipede speed"]:SetValue(500)
+root.CFrame=CFrame.new(0,3,0)
+climbing=enable("Centipede")
+Window:SetVisible(false);pressedKeys[Enum.KeyCode.W]=true
+local fastRoof=false
+for i=1,50 do
+    local beforeStep=root.Position
+    fireFrame(.02)
+    assert((root.Position-beforeStep).Magnitude<=10.001,"Fast climbing skipped its bounded travel")
+    connectedBody(6,10)
+    if root.Position.Y>40 and root.Position.Z<-90 then fastRoof=true;break end
+end
+assert(climbing.enabled and fastRoof,"500-speed movement skipped the wall/roof transition")
+pressedKeys[Enum.KeyCode.W]=nil
+disable("Centipede")
+controls["Centipede speed"]:SetValue(40)
 centipedeTestSurface=false
 root.CFrame=originalRoot
 controls["Centipede segments"]:SetValue(4)
@@ -130,6 +165,21 @@ assert(not mini.needsPlot and #mini.toys==20,"Small Mini should use one ladder p
 for _,entry in ipairs(mini.toys)do assert(not entry.toy.SpawnedInPlot,"Small Mini unexpectedly built in a house")end
 for _,part in ipairs(world:GetChildren())do assert(part.Name~="FunalityCentipedelower","Mini still has two-piece legs")end
 connectedBody(6,10)
+local firstLeg
+for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCentipedeupper"then firstLeg=part;break end end
+local oldLeg=firstLeg.CFrame
+controls["Centipede leg height"]:SetValue(4);fireFrame(.05)
+assert((firstLeg.Position-oldLeg.Position).Magnitude>.5,"Leg height control has no effect")
+oldLeg=firstLeg.CFrame
+controls["Centipede leg angle"]:SetValue(60);fireFrame(.05)
+assert(firstLeg.CFrame.LookVector:Dot(oldLeg.LookVector)<.99,"Leg angle cannot be changed while standing")
+controls["Centipede height"]:SetValue(20);for i=1,10 do fireFrame(.05)end
+assert(math.abs(root.Position.Y-20)<.001,"Body height control has no effect")
+for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCentipedebody"then assert(math.abs(part.Position.Y-20)<.001,"Body height did not update rear segments while standing")end end
+controls["Centipede height"]:SetValue(14)
+controls["Centipede leg height"]:SetValue(-.5)
+controls["Centipede leg angle"]:SetValue(0)
+fireFrame(.05)
 disable("Centipede")
 controls["Centipede segments"]:SetValue(7)
 root.CFrame=CFrame.new(0,3,0);pump(2)
@@ -147,4 +197,4 @@ disable("Centipede")
 controls["Centipede segment spacing"]:SetValue(10)
 controls["Centipede mode"]:SetValue("Big")
 root.CFrame=originalRoot
-print("PASS: Centipede Mini/Big, automatic house selection, connected articulated body, speed control, alternating legs, wall/roof climbing, stationary house repair, retry and movement restoration.")
+print("PASS: Centipede Mini/Big, automatic house selection, connected body, 40-500 speed, live body/hip/leg/knee controls, sequential smooth wall climb with tail on floor, roof traversal, repair, retry and movement restoration.")

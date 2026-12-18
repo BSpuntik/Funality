@@ -513,7 +513,8 @@ function Rig:followSlots(slots,dt)
         local linear,angular=Vector3.zero,Vector3.zero
         if previous and dt>.0001 then
             linear=(goal*offset-previous*offset)/dt
-            if linear.Magnitude>200 then linear=linear.Unit*200 end
+            local maxLinear=self.followMaxLinearVelocity or 200
+            if linear.Magnitude>maxLinear then linear=linear.Unit*maxLinear end
             local axis,angle=(goal.Rotation*previous.Rotation:Inverse()):ToAxisAngle()
             angular=axis*math.min(angle/dt,40)
         end
