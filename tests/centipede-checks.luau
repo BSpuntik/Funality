@@ -234,4 +234,55 @@ disable("Centipede")
 controls["Centipede segment spacing"]:SetValue(10)
 controls["Centipede mode"]:SetValue("Big")
 root.CFrame=originalRoot
+Window:SetVisible(true)
+controls["Build video reference"]:Click();pump(500)
+local reference=controller("Centipede")
+assert(reference.enabled and not reference.working and reference.needsPlot and #reference.toys==52,"Video reference did not build its dense Mini layout in a house")
+assert(controls["Centipede mode"].Value=="Mini"and controls["Centipede segments"].Value==24 and controls["Centipede leg interval"].Value==2,"Reference preset did not update configuration controls")
+local referenceBodies,referenceLadders,referenceAnts=0,0,0
+for _,entry in ipairs(reference.toys)do
+    assert(entry.toy.SpawnedInPlot,"Reference toy was spawned outside the house")
+    if entry.toy.Name=="PalletLightBrown"then referenceBodies+=1 else referenceLadders+=1 end
+end
+for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCentipedeantenna"then referenceAnts+=1 end end
+assert(referenceBodies==24 and referenceLadders==28 and referenceAnts==4,"Wrong reference body/leg/antenna count")
+connectedBody(24,3.5)
+centipedeTestSurface=true
+Window:SetVisible(false);pressedKeys[Enum.KeyCode.W]=true
+local referenceClimbed,referenceWave=false,false
+for i=1,130 do
+    fireFrame(.05);connectedBody(24,3.5)
+    local frames,uppers={},{ }
+    for _,part in ipairs(world:GetChildren())do
+        if part.Name=="FunalityCentipedebody"then table.insert(frames,part.CFrame)
+        elseif part.Name=="FunalityCentipedeupper"then table.insert(uppers,part)end
+    end
+    local positive,negative=false,false
+    for j,part in ipairs(uppers)do
+        local index=1+math.floor((j-1)/2)*2
+        local sweep=part.CFrame.LookVector:Dot(frames[index].LookVector)
+        assert(math.abs(sweep)<.22,"Reference leg swing exceeded its small controlled sweep")
+        if sweep>.03 then positive=true elseif sweep<-.03 then negative=true end
+    end
+    referenceWave=referenceWave or(positive and negative)
+    if root.Position.Y>35 and root.Position.Z<-100 then referenceClimbed=true;break end
+end
+assert(reference.enabled and referenceClimbed,"Dense reference body could not traverse the wall and roof")
+assert(referenceWave,"Reference legs did not produce a phase-shifted forward/back walking wave")
+pressedKeys[Enum.KeyCode.W]=nil
+centipedeTestSurface=false
+local referenceConfig=Config:snapshot()
+disable("Centipede")
+Config:apply(referenceConfig,true);pump(500)
+assert(reference.enabled and #reference.toys==52,"Video reference settings did not survive config reload")
+disable("Centipede")
+controls["Centipede segments"]:SetValue(6)
+controls["Centipede segment spacing"]:SetValue(10)
+controls["Centipede leg interval"]:SetValue(1)
+controls["Centipede rear antennae"]:SetValue(false)
+controls["Centipede gait sweep"]:SetValue(0)
+controls["Centipede antenna lift"]:SetValue(7)
+controls["Centipede height"]:SetValue(14)
+controls["Centipede mode"]:SetValue("Big")
+root.CFrame=originalRoot
 print("PASS: Centipede Mini/Big, automatic house selection, connected body, 40-500 speed, live body/hip/leg/knee controls, sequential smooth wall climb with tail on floor, roof traversal, repair, retry and movement restoration.")

@@ -10165,6 +10165,8 @@ local segments,spacing,speed,height=6,10,80,14
 local targetHeight=14
 local turnResponse,stepTime,stepHeight,stride=8,.24,5,8
 local bodyResponse=10
+local legInterval,gaitSweep,waveSpacing,antennaLift=1,0,6,7
+local rearAntennae=false
 local legHeight,legAngle,kneeAngle=-.5,0,22
 local gaitMotion=0
 local climb=true
@@ -10336,8 +10338,8 @@ local function recordPath()
         end
     end
 end
-local function legDirection(frame,side)
-    local angle=math.rad(legAngle)
+local function legDirection(frame,side,sweep)
+    local angle=math.rad(legAngle+(sweep or 0))
     return frame.RightVector*side*math.cos(angle)+frame.LookVector*math.sin(angle)
 end
 local function legFrame(a,b,up,outward)
@@ -10434,10 +10436,11 @@ local function update(dt)
     for _,leg in ipairs(legs)do
         local frame=body[leg.index]
         local hip=frame.Position+frame.RightVector*leg.side*4+frame.UpVector*legHeight
-        local phase=(cycle-(leg.index-1)/segments+(leg.side>0 and .5 or 0))%1
+        local phase=(cycle-(leg.index-1)/waveSpacing+(leg.side>0 and .5 or 0))%1
         local swing=math.clamp(stepTime,.1,.6)
         local lift=phase<swing and math.sin(math.pi*phase/swing)*stepHeight*gaitMotion or 0
-        local outward=legDirection(frame,leg.side)
+        local sweep=math.sin(phase*math.pi*2)*gaitSweep*gaitMotion
+        local outward=legDirection(frame,leg.side,sweep)
         local drop=height+legHeight-lift
         if mode=="Mini"then
             drop=math.clamp(drop,-ladderLength*.85,ladderLength*.95)
@@ -10455,9 +10458,10 @@ local function update(dt)
     for _,slot in ipairs(slots)do
         if slot.kind=="body"then slot.part.CFrame=body[slot.index]
         elseif slot.kind=="antenna"then
-            local frame=body[1]
-            local base=frame:PointToWorldSpace(Vector3.new(slot.side*3,1,-5))
-            local tip=frame:PointToWorldSpace(Vector3.new(slot.side*(8+math.sin(distance*.1)*.7),7,-5-ladderLength*.85))
+            local frame=body[slot.rear and segments or 1]
+            local direction=slot.rear and 1 or -1
+            local base=frame:PointToWorldSpace(Vector3.new(slot.side*3,1,direction*5))
+            local tip=frame:PointToWorldSpace(Vector3.new(slot.side*(8+math.sin(distance*.1)*.7),antennaLift,direction*(5+ladderLength*.85)))
             slot.part.CFrame=segmentFrame(base,tip,frame.UpVector)
         end
     end
@@ -10526,14 +10530,17 @@ ctx:bindToggle(main,function(gen)
     for i=1,segments*2+2 do table.insert(path,{position=headFrame.Position-headFrame.LookVector*((i-1)*spacing),up=normal})end
     for i=1,segments do
         add("body","PalletLightBrown",{index=i})
-        for _,side in ipairs({-1,1})do
-            local leg={index=i,side=side}
-            leg.upper=add("upper","LadderLightBrown")
-            if mode=="Big"then leg.lower=add("lower","LadderLightBrown")end
-            table.insert(legs,leg)
+        if(i-1)%legInterval==0 then
+            for _,side in ipairs({-1,1})do
+                local leg={index=i,side=side}
+                leg.upper=add("upper","LadderLightBrown")
+                if mode=="Big"then leg.lower=add("lower","LadderLightBrown")end
+                table.insert(legs,leg)
+            end
         end
     end
     add("antenna","LadderLightBrown",{side=-1});add("antenna","LadderLightBrown",{side=1})
+    if rearAntennae then add("antenna","LadderLightBrown",{side=-1,rear=true});add("antenna","LadderLightBrown",{side=1,rear=true})end
     update(0);ctx:step(RunService.PreSimulation,update)
     for i,slot in ipairs(slots)do
         ctx:statusText("building "..i.."/"..#slots)
@@ -10552,26 +10559,50 @@ local function setBodyHeight(value)
     targetHeight=v
     if not headFrame then height=v end
 end
-main:AddDropdown({Name="Centipede mode",Values={"Mini","Big"},Default="Big",Multi=false,Callback=function(v)
+local centipedeMode=main:AddDropdown({Name="Centipede mode",Values={"Mini","Big"},Default="Big",Multi=false,Callback=function(v)
     if(v=="Mini"or v=="Big")and v~=mode then mode=v;rebuild()end
 end})
-sectionSlider(options,"Centipede segments",3,12,6,function(v)v=math.floor(v);if v~=segments then segments=v;rebuild()end end)
-sectionSlider(options,"Centipede segment spacing",7,14,10,function(v)spacing=v;rebuild()end,1)
-sectionSlider(options,"Centipede speed",40,500,80,function(v)speed=math.clamp(v,40,500)end)
-local bodyHeightControl=sectionSlider(options,"Centipede height",3,40,14,setBodyHeight,1)
+local centipedeControls={}
+local function slider(...)
+    local control=sectionSlider(options,...)
+    centipedeControls[select(1,...)]=control
+    return control
+end
+slider("Centipede segments",3,32,6,function(v)v=math.floor(v);if v~=segments then segments=v;rebuild()end end)
+slider("Centipede segment spacing",3,14,10,function(v)if v~=spacing then spacing=v;rebuild()end end,1)
+slider("Centipede leg interval",1,3,1,function(v)v=math.floor(v);if v~=legInterval then legInterval=v;rebuild()end end)
+slider("Centipede speed",40,500,80,function(v)speed=math.clamp(v,40,500)end)
+local bodyHeightControl=slider("Centipede height",3,40,14,setBodyHeight,1)
 options:AddTextbox({Name="Centipede body height (studs)",Numeric=true,Placeholder="3-40 studs",Default="",Persist=false,Finished=true,Callback=function(v)
     local value=tonumber(v)
     if value and value==value and math.abs(value)<math.huge then bodyHeightControl:SetValue(math.clamp(value,3,40))end
 end})
-sectionSlider(options,"Centipede leg height",-8,8,-.5,function(v)legHeight=v end,1)
-sectionSlider(options,"Centipede leg angle",-70,70,0,function(v)legAngle=v end)
-sectionSlider(options,"Centipede knee angle",-60,80,22,function(v)kneeAngle=v end)
-sectionSlider(options,"Centipede turn response",3,20,8,function(v)turnResponse=v end,1)
-sectionSlider(options,"Centipede body response",3,25,10,function(v)bodyResponse=v end,1)
-sectionSlider(options,"Centipede step time",.1,.6,.24,function(v)stepTime=v end,2)
-sectionSlider(options,"Centipede step lift",0,20,5,function(v)stepHeight=v end,1)
+slider("Centipede leg height",-8,8,-.5,function(v)legHeight=v end,1)
+slider("Centipede leg angle",-70,70,0,function(v)legAngle=v end)
+slider("Centipede knee angle",-60,80,22,function(v)kneeAngle=v end)
+slider("Centipede gait sweep",0,25,0,function(v)gaitSweep=v end,1)
+slider("Centipede wave spacing",2,12,6,function(v)waveSpacing=v end,1)
+slider("Centipede antenna lift",0,12,7,function(v)antennaLift=v end,1)
+local rearControl=options:AddToggle({Name="Centipede rear antennae",Default=false,Callback=function(v)if v~=rearAntennae then rearAntennae=v;rebuild()end end})
+slider("Centipede turn response",3,20,8,function(v)turnResponse=v end,1)
+slider("Centipede body response",3,25,10,function(v)bodyResponse=v end,1)
+slider("Centipede step time",.1,.6,.24,function(v)stepTime=v end,2)
+slider("Centipede step lift",0,20,5,function(v)stepHeight=v end,1)
+main:AddButton({Name="Build video reference",Callback=function()
+    ctx:stop();ctx:sync(false)
+    centipedeMode:SetDefault("Mini")
+    for _,setting in ipairs({
+        {"Centipede segments",24},{"Centipede segment spacing",3.5},{"Centipede leg interval",2},
+        {"Centipede height",8},{"Centipede leg height",-.5},{"Centipede leg angle",0},
+        {"Centipede speed",80},{"Centipede gait sweep",12},{"Centipede wave spacing",6},
+        {"Centipede antenna lift",2},{"Centipede turn response",6},{"Centipede body response",18},
+        {"Centipede step time",.4},{"Centipede step lift",3},
+    })do centipedeControls[setting[1]]:SetValue(setting[2])end
+    rearControl:SetValue(true)
+    ctx.toggle:SetValue(true)
+end})
 options:AddToggle({Name="Centipede wall climbing",Default=true,Callback=function(v)climb=v end})
-main:AddParagraph({Name="Movement",Content="Mini: one straight ladder per leg; up to 6 segments with spacing up to 10 builds on the spot. Larger Mini and all Big builds use a house. Big: two ladder sections per leg. Mode, segment count and spacing require rebuild. Speed: 40-500 studs/s. Enter body height in studs or use the height slider; changes blend smoothly. Leg height sets hip offset; leg angle sweeps the stance; Big knee angle changes knee bend; step lift raises alternating legs without sideways twisting. Lower body response makes segment turns smoother. Each segment climbs in sequence, leaving the rear on its own surface. Toys are ignored; small surface bumps up to 2.5 studs are skipped. Close the menu for WASD/mobile movement. Jump is disabled; Stop restores movement and collisions."})
+main:AddParagraph({Name="Movement",Content="Build video reference: dense 24-section Mini, 12 leg pairs, front/rear antennae and a traveling walking wave; automatically builds in a house. Mini uses one ladder per leg; Big uses two. Up to 6 Mini segments at spacing 10 or less can build on the spot. Mode, segment count, spacing, leg interval and rear antennae require rebuild. Speed: 40-500 studs/s. Body height accepts a number or slider and changes smoothly. Gait sweep adds a small forward/back leg swing; wave spacing controls the traveling rhythm. Lower body response smooths segment turns. Segments climb in sequence. Toys and small surface bumps are ignored. Close the menu for WASD/mobile movement. Jump is disabled; Stop restores normal movement."})
 end
 
 if FunalityBoot then FunalityBoot:stage("Mech Suit")end
