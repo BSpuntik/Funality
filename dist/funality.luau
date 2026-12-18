@@ -10163,7 +10163,10 @@ local input=game:GetService("UserInputService")
 local segments,spacing,speed,height=6,10,18,14
 local turnResponse,stepTime,stepHeight,stride=8,.24,5,8
 local climb=true
-local slots,legs,history={},{},{}
+local mode="Big"
+local buildingAtHome=false
+local function needsHouse()return mode=="Big"or segments>6 or spacing>10 end
+local slots,legs,joints={},{},{}
 local root,hum,character
 local contact,normal,forward,headFrame
 local distance,ladderLength=0,22
@@ -10248,19 +10251,33 @@ local function moveInput()
     end
     return v.Magnitude>1 and v.Unit or v
 end
-local function trailFrame(index)
-    local desired=distance-(index-1)*spacing
-    for i=1,#history-1 do
-        local a,b=history[i],history[i+1]
-        if a.at>=desired and b.at<=desired then
-            return b.frame:Lerp(a.frame,math.clamp((desired-b.at)/math.max(.001,a.at-b.at),0,1))
+local function bodyFrames()
+    -- Shared endpoints make one articulated body instead of delayed copies.
+    joints[1]=headFrame.Position+headFrame.LookVector*spacing*.5
+    joints[2]=headFrame.Position-headFrame.LookVector*spacing*.5
+    local frames={headFrame}
+    for i=2,segments do
+        local anchor=joints[i]
+        local previous=frames[i-1]
+        local delta=anchor-(joints[i+1]or(anchor-previous.LookVector*spacing))
+        local look=delta.Magnitude>.001 and delta.Unit or previous.LookVector
+        local angle=math.acos(math.clamp(previous.LookVector:Dot(look),-1,1))
+        local limit=math.rad(35)
+        if angle>limit then
+            local bend=look-previous.LookVector*previous.LookVector:Dot(look)
+            if bend.Magnitude<.001 then bend=previous.RightVector end
+            look=previous.LookVector*math.cos(limit)+bend.Unit*math.sin(limit)
         end
+        local up=projected(previous.UpVector,look)or projected(normal,look)or Vector3.yAxis
+        joints[i+1]=anchor-look*spacing
+        frames[i]=surfaceFrame((anchor+joints[i+1])*.5,look,up)
     end
-    return history[#history].frame
+    return frames
 end
 local function footGoal(frame,side,p)
     local outward=frame.RightVector*side
-    local point=frame.Position+outward*24-frame.UpVector*height
+    local width=mode=="Mini"and(4+math.sqrt(math.max(1,ladderLength^2-(height-.5)^2)))or 24
+    local point=frame.Position+outward*width-frame.UpVector*height
     local hit=probe(point+frame.UpVector*(height+6),-frame.UpVector*(height+24),p)
     return hit and hit.Position+hit.Normal*.3 or point
 end
@@ -10275,6 +10292,7 @@ local function solveLeg(hip,foot,outward)
 end
 local function update(dt)
     assert(root and root.Parent and LocalPlayer.Character==character,"Character changed. Retry Centipede.")
+    if buildingAtHome then return end
     hum.Jump=false
     local p=params()
     local move=moveInput()
@@ -10311,9 +10329,7 @@ local function update(dt)
     local advanced=(headFrame.Position-previous).Magnitude
     distance+=advanced
     root.CFrame=headFrame;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
-    if #history==0 or advanced>.01 then table.insert(history,1,{at=distance,frame=headFrame})else history[1].frame=headFrame end
-    while #history>2 and history[#history-1].at<distance-segments*spacing-30 do table.remove(history)end
-    local body={};for i=1,segments do body[i]=i==1 and headFrame or trailFrame(i)end
+    local body=bodyFrames()
     local cycle=distance/math.max(1,stride*3)
     for _,leg in ipairs(legs)do
         local frame=body[leg.index]
@@ -10331,9 +10347,15 @@ local function update(dt)
             leg.foot=step.from:Lerp(step.to,step.progress)+frame.UpVector*math.sin(math.pi*step.progress)*stepHeight
             if step.progress>=1 then leg.foot=step.to;leg.step=nil end
         end
-        local knee,tip=solveLeg(hip,leg.foot,frame.RightVector*leg.side+frame.UpVector*.4)
-        leg.upper.part.CFrame=segmentFrame(hip,knee,frame.UpVector)
-        leg.lower.part.CFrame=segmentFrame(knee,tip,frame.UpVector)
+        if mode=="Mini"then
+            local direction=leg.foot-hip
+            local tip=hip+(direction.Magnitude>.001 and direction.Unit or -frame.UpVector)*ladderLength
+            leg.upper.part.CFrame=segmentFrame(hip,tip,frame.UpVector)
+        else
+            local knee,tip=solveLeg(hip,leg.foot,frame.RightVector*leg.side+frame.UpVector*.4)
+            leg.upper.part.CFrame=segmentFrame(hip,knee,frame.UpVector)
+            leg.lower.part.CFrame=segmentFrame(knee,tip,frame.UpVector)
+        end
     end
     for _,slot in ipairs(slots)do
         if slot.kind=="body"then slot.part.CFrame=body[slot.index]
@@ -10359,6 +10381,20 @@ ctx.prepareToy=function(toy)
     for _,part in ipairs(toy:GetDescendants())do prepare(part)end
     ctx:listen(toy.DescendantAdded,prepare)
 end
+-- Repairs use the same house inventory without moving the walking body there.
+local takeToy=ctx.takeToy
+ctx.takeToy=function(self,name,gen,...)
+    local home=self.ready and root and root.CFrame
+    local args=table.pack(...)
+    if home and self.needsPlot then buildingAtHome=true end
+    local ok,toy,part=pcall(function()return takeToy(self,name,gen,table.unpack(args,1,args.n))end)
+    if home and self:active(gen)and root and root.Parent and LocalPlayer.Character==character then
+        root.CFrame=home;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
+    end
+    buildingAtHome=false
+    if not ok then error(toy,0)end
+    return toy,part
+end
 ctx.onStop=function()
     if hum and hum.Parent then pcall(function()hum:SetStateEnabled(Enum.HumanoidStateType.Jumping,jumpWasEnabled)end);hum.Jump=false end
     if root and root.Parent and character==LocalPlayer.Character and contact then
@@ -10366,8 +10402,9 @@ ctx.onStop=function()
         if floor and floor.Normal.Y>.55 then root.CFrame=CFrame.new(floor.Position+Vector3.new(0,3,0))*CFrame.Angles(0,select(2,root.CFrame:ToEulerAnglesYXZ()),0)end
         root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
     end
-    table.clear(slots);table.clear(legs);table.clear(history)
+    table.clear(slots);table.clear(legs);table.clear(joints)
     root=nil;hum=nil;character=nil;contact=nil;headFrame=nil;distance=0
+    ctx.ready=false;buildingAtHome=false
 end
 ctx:bindToggle(main,function(gen)
     for _,other in ipairs(FunControllers)do
@@ -10376,18 +10413,21 @@ ctx:bindToggle(main,function(gen)
     root=characterRoot();character=LocalPlayer.Character;hum=character and character:FindFirstChildOfClass("Humanoid")
     assert(root and hum,"Character is not ready.")
     local ok,enabled=pcall(function()return hum:GetStateEnabled(Enum.HumanoidStateType.Jumping)end);jumpWasEnabled=not ok or enabled
+    ctx.needsPlot=needsHouse()
+    if ctx.needsPlot then ctx:ensurePlot(gen)end
     local hit=startingSurface(gen)
     ctx:property(hum,"PlatformStand",true);ctx:property(hum,"AutoRotate",false)
     ctx:property(hum,"JumpPower",0);ctx:property(hum,"JumpHeight",0);hum:SetStateEnabled(Enum.HumanoidStateType.Jumping,false)
     for _,part in ipairs(character:GetDescendants())do if part:IsA("BasePart")then ctx:property(part,"CanCollide",false)end end
     contact=hit.Position;normal=hit.Normal;forward=projected(root.CFrame.LookVector,normal)or Vector3.new(0,0,-1)
     headFrame=surfaceFrame(contact+normal*height,forward,normal)
-    for i=segments+4,0,-1 do table.insert(history,1,{at=-i*spacing,frame=headFrame*CFrame.new(0,0,i*spacing)})end
+    for i=1,segments+1 do joints[i]=headFrame.Position-headFrame.LookVector*((i-1)*spacing-spacing*.5)end
     for i=1,segments do
         add("body","PalletLightBrown",{index=i})
         for _,side in ipairs({-1,1})do
             local leg={index=i,side=side}
-            leg.upper=add("upper","LadderLightBrown");leg.lower=add("lower","LadderLightBrown")
+            leg.upper=add("upper","LadderLightBrown")
+            if mode=="Big"then leg.lower=add("lower","LadderLightBrown")end
             table.insert(legs,leg)
         end
     end
@@ -10397,11 +10437,15 @@ ctx:bindToggle(main,function(gen)
         ctx:statusText("building "..i.."/"..#slots)
         ctx:attach(slot,slot.name,gen,slot.kind=="body"and alignToyPanel or alignLadder);slot.building=false
     end
+    ctx.ready=true
     ctx:watchSlots(slots)
 end)
 local function rebuild()
     if ctx.enabled or ctx.working then ctx:stop();ctx:sync(false);notify("Centipede","Enable or Retry to rebuild the body.")end
 end
+main:AddDropdown({Name="Centipede mode",Values={"Mini","Big"},Default="Big",Multi=false,Callback=function(v)
+    if(v=="Mini"or v=="Big")and v~=mode then mode=v;rebuild()end
+end})
 sectionSlider(options,"Centipede segments",3,12,6,function(v)v=math.floor(v);if v~=segments then segments=v;rebuild()end end)
 sectionSlider(options,"Centipede segment spacing",7,14,10,function(v)spacing=v;rebuild()end,1)
 sectionSlider(options,"Centipede speed",4,40,18,function(v)speed=v end)
@@ -10410,7 +10454,7 @@ sectionSlider(options,"Centipede turn response",3,20,8,function(v)turnResponse=v
 sectionSlider(options,"Centipede step time",.1,.6,.24,function(v)stepTime=v end,2)
 sectionSlider(options,"Centipede step lift",1,10,5,function(v)stepHeight=v end,1)
 options:AddToggle({Name="Centipede wall climbing",Default=true,Callback=function(v)climb=v end})
-main:AddParagraph({Name="Movement",Content="Pallet body; each segment has two two-piece ladder legs, plus two ladder antennae at the head. Default: 6 pallets and 26 ladders. Close the menu: WASD or mobile stick. Walking waves alternate the legs; body segments follow the head's traveled path and bend through turns. Supports floor/wall/ledge transitions using surface rays. Missing support holds the last surface. Jump is disabled. Stop restores normal character movement and collisions. Segment count/spacing changes require rebuild."})
+main:AddParagraph({Name="Movement",Content="Mini: one ladder per leg; up to 6 segments with spacing up to 10 builds on the spot (default: 6 pallets and 14 ladders). Larger Mini builds automatically claim/enter a house. Big: two ladders per leg, always builds in a house (default: 6 pallets and 26 ladders). Mode, segment count and spacing changes require rebuild. Close the menu: WASD or mobile stick. Legs alternate; the body bends along the head's path and climbs walls. Missing support holds the last surface. Jump is disabled; Stop restores movement and collisions."})
 end
 
 if FunalityBoot then FunalityBoot:stage("Mech Suit")end
