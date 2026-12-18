@@ -380,7 +380,7 @@ ctx:bindToggle(main,function(gen)
     ctx.needsPlot=chosen~="Small (13 pallets)"
     if ctx.needsPlot then
         for _,other in ipairs(FunControllers)do
-            if other~=ctx and(other.title=="Spider Legs"or other.title=="Control All")then other:stop();other:sync(false)end
+            if other~=ctx and(other.title=="Spider Legs"or other.title=="Control All"or other.title=="Centipede")then other:stop();other:sync(false)end
         end
         ctx:ensurePlot(gen)
     end

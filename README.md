@@ -48,3 +48,9 @@ Item Animate parses the toy currently held through the game GrabParts weld: hold
 The item editor saves JSON presets in `funality/animations` when filesystem APIs exist, with session fallback otherwise. Their timelines are also included in full configs. A loaded item preset requires each track to be rebound to an existing matching toy with Parsing Item before Enable/Play. Presets do not contain live Roblox instance references. New editors and old feature regressions are checked offline; live physics/visibility must be verified in the target place.
 
 The branch loader resolves the current GitHub commit through the public API (with a unique request ID), then downloads the immutable SHA URL. This avoids stale raw branch bundles. It makes two requests per launch and reports API/network failures instead of silently falling back to an old version. Use a commit-pinned loader for a reproducible offline release URL. The loader itself can be referenced by an immutable commit URL while still resolving the latest application revision.
+
+## Centipede
+
+The Centipede module builds real PalletLightBrown body segments, two two-piece LadderLightBrown legs per segment and two ladder antennae. Defaults: six segments (six pallets and 26 ladders). Body frames sample the head's traveled path; left/right leg phases are staggered, feet remain planted between steps, and two-link IK places the knees. Surface rays handle floor/wall/top-ledge transitions; missing support holds the previous contact. Jump is disabled for this controller, and Stop restores movement, jump settings and character collisions. Segment count and spacing require rebuild; speed, height, turn response and step settings are live. WASD or mobile controls require the menu to be closed. This mode is mutually exclusive with Spider Legs, Blobman Control All, UFO and Cat Mech movement.
+
+Saturn Frozen mode locks its center only. Planet and ring rotation continue at the configured speed.

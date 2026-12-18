@@ -114,7 +114,7 @@ ctx.onStop=function()
 end
 ctx:bindToggle(main,function(gen)
     for _,other in ipairs(FunControllers)do
-        if other~=ctx and(other.title=="Spider Legs"or other.title=="Control All"or other.title=="Mech Suit"or other.title=="UFO")then
+        if other~=ctx and(other.title=="Spider Legs"or other.title=="Control All"or other.title=="Mech Suit"or other.title=="UFO"or other.title=="Centipede")then
             other:stop();other:sync(false)
         end
     end

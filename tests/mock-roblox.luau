@@ -246,7 +246,27 @@ local world=Instance.new("Folder");world.Name="Workspace";world.FallenPartsDestr
 local spawnLocation=Instance.new("Part",world);spawnLocation.Name="SpawnLocation";spawnLocation.CFrame=CFrame.new(0,15,0)
 world.CurrentCamera={CFrame=CFrame.new(0,10,20),CameraType=Enum.CameraType.Custom}
 local mockRoadVoid,mockRoadWall=false,false
+local centipedeTestSurface=false
+local centipedeVoid=false
 function world:Raycast(origin,direction,params)
+    if centipedeTestSurface and params and params.RespectCanCollide and params.FilterType~=Enum.RaycastFilterType.Include then
+        if centipedeVoid then return end
+        local nearest,result=2,nil
+        local function candidate(t,normal)
+            if t>=0 and t<=1 and t<nearest then nearest=t;result={Position=origin+direction*t,Normal=normal}end
+        end
+        if direction.Y<-.00001 then
+            local floor=-origin.Y/direction.Y;local point=origin+direction*floor
+            if point.Z>=-30 then candidate(floor,Vector3.yAxis)end
+            local roof=(30-origin.Y)/direction.Y;point=origin+direction*roof
+            if point.Z<=-30 then candidate(roof,Vector3.yAxis)end
+        end
+        if direction.Z<-.00001 then
+            local wall=(-30-origin.Z)/direction.Z;local point=origin+direction*wall
+            if point.Y>=0 and point.Y<=30 then candidate(wall,Vector3.zAxis)end
+        end
+        return result
+    end
     if params and params.RespectCanCollide then
         if mockRoadVoid then return nil end
         if mockRoadWall and math.abs(direction.Y)<.1 then

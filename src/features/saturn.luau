@@ -53,8 +53,8 @@ local function update(dt)
     if follow then
         local desired=root.Position+Vector3.new(0,height,0)
         center=(center-desired).Magnitude<80 and center:Lerp(desired,1-math.exp(-10*dt))or desired
-        phase+=dt*speed
     end
+    phase+=dt*speed
     local sphere=CFrame.new(center)*CFrame.Angles(0,phase,0)
     local ring=CFrame.new(center)*CFrame.Angles(0,phase*.3,math.rad(tilt))
     for _,slot in ipairs(slots)do
@@ -78,7 +78,7 @@ end
 ctx.onStop=function()table.clear(slots);center=nil;preparing=false;barrierFailed=false end
 ctx:bindToggle(main,function(gen)
     for _,other in ipairs(FunControllers)do
-        if other.title=="Spider Legs"or other.title=="Control All"then other:stop();other:sync(false)end
+        if other.title=="Spider Legs"or other.title=="Control All"or other.title=="Centipede"then other:stop();other:sync(false)end
     end
     if mode=="Follow player"then ctx:ensureHouseBarrier(gen)end
     ctx:ensurePlot(gen)
@@ -159,5 +159,5 @@ sectionSlider(options,"Ring radius",12,35,17,function(v)ringRadius=v end,1)
 sectionSlider(options,"Height above player",15,65,28,function(v)height=v end)
 sectionSlider(options,"Ring tilt",0,80,25,function(v)tilt=v end)
 sectionSlider(options,"Saturn rotation speed",0,2,.25,function(v)speed=v end,2)
-main:AddParagraph({Name="Building",Content="Builds in a free or owned house. Freeze locks position and rotation; Follow me returns it to you; Give Saturn to player makes your planet follow the selected player. A missing player pauses movement. Outdoor following prepares House Barrier automatically. Ring: pallets, sparklers, or both; sparkler count fits capacity."})
+main:AddParagraph({Name="Building",Content="Builds in a free or owned house. Freeze locks position while rotation continues; Follow me returns it to you; Give Saturn to player makes your planet follow the selected player. A missing player pauses movement. Outdoor following prepares House Barrier automatically. Ring: pallets, sparklers, or both; sparkler count fits capacity."})
 end

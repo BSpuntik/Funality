@@ -2133,7 +2133,7 @@ ctx.onStop=function() SpiderLegsDestroy() end
 ctx:bindToggle(main,function(gen)
     -- Spider movement and Blobman control both move the character.
     for _,other in ipairs(FunControllers)do
-        if other.title=="Control All" and other.enabled then other:stop();other:sync(false)end
+        if(other.title=="Control All"or other.title=="Centipede")and other.enabled then other:stop();other:sync(false)end
     end
     updateSharedCharacter()
     assert(characterRoot(),"Character is not ready.")

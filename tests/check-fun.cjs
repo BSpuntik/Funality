@@ -531,6 +531,7 @@ disable("Cat Mech")
 Window:SetVisible(true)
 assert(not tabs["Car Suit"]and not controls["Enable Car Suit"],"Removed car remains in menu")
 ${fs.readFileSync("tests/animator-checks.luau","utf8")}
+${fs.readFileSync("tests/centipede-checks.luau","utf8")}
 local saturn=enable("Saturn")
 assert(#saturn.toys==42 and saturn.plot==plot and insidePlot(plot,root),"Saturn did not build 42 pallets in a house")
 fireFrame(.05)
@@ -542,9 +543,14 @@ for _,part in ipairs(world:GetChildren())do if part.Name=="FunalitySaturnRing"th
 assert(ringCount==16,"Saturn ring segments are missing")
 controls["Freeze Saturn here"]:Click()
 local fixedSaturn=toyRoot(saturn.toys[1].toy).CFrame
+local function planetCenter()
+    local center=Vector3.zero;for _,entry in ipairs(saturn.toys)do center+=toyRoot(entry.toy).Position end;return center/#saturn.toys
+end
+local fixedCenter=planetCenter()
 root.CFrame=root.CFrame*CFrame.new(12,0,0)
-fireFrame(.1)
-assert((toyRoot(saturn.toys[1].toy).Position-fixedSaturn.Position).Magnitude<.001 and toyRoot(saturn.toys[1].toy).CFrame.LookVector:Dot(fixedSaturn.LookVector)>.999,"Frozen Saturn moved or rotated")
+for i=1,10 do fireFrame(.1)end
+assert((planetCenter()-fixedCenter).Magnitude<.001,"Frozen Saturn follows player translation")
+assert(toyRoot(saturn.toys[1].toy).CFrame.LookVector:Dot(fixedSaturn.LookVector)<.99,"Frozen Saturn stopped rotating")
 controls["Saturn player"]:SetDefault("Target")
 controls["Give Saturn to player"]:Click()
 targetRoot.CFrame=root.CFrame*CFrame.new(0,0,100)
@@ -591,6 +597,7 @@ enable("Saturn")
 enable("UFO")
 enable("Cat Mech")
 
+enable("Centipede")
 rightArm.CFrame=root.CFrame*CFrame.new(1.5,0,0)
 local finalAnimationToy=spawn:InvokeServer("NinjaKunai",root.CFrame*CFrame.new(2,0,0))
 controls["Pick Item with mouse"]:Click();mouseState.Target=toyRoot(finalAnimationToy)

@@ -23,4 +23,4 @@ RuntimeEnvironment.__FUNALITY_RUNTIME=RuntimeIdentity
 if typeof(Airflow.ScreenGui)=="Instance"then
     table.insert(lifecycle,Airflow.ScreenGui.Destroying:Connect(unloadScript))
 end
-notify("funality","Item Animate and other features are ready. Menu: M.")
+notify("funality","Centipede, Item Animate and other features are ready. Menu: M.")
