@@ -5,7 +5,7 @@ const read=p=>fs.readFileSync(path.join(root,p),'utf8').replace(/^\uFEFF/,'').re
 const plan=JSON.parse(read('modules.json'));
 const library=instrument(read('vendor/airflow.luau'));
 const bundle='--[[\n'+read('vendor/Airflow-LICENSE.txt')+'\n]]\nlocal BUNDLED_AIRFLOW=[====[\n'+library+'\n]====]\n';
-const header=read('src/core/fun-header.luau').replace('-- CONFIG_CORE',read('src/core/config-core.luau'));
+const header=read('src/core/fun-header.luau').replace('-- CONFIG_CORE',read('src/core/config-core.luau')).replace('-- LOGO_CORE',read('src/core/logo.luau'));
 let payload='local FunalityBoot=...\n'+bundle+header+'\n';
 for(const name of plan.core){let code=read('src/core/'+name+'.luau');if(name==='fun-runtime')code=code.replace('local FunControllers = {}\n','');payload+=code;}
 for(const name of plan.features){

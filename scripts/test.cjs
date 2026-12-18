@@ -8,4 +8,4 @@ fs.copyFileSync('src/startup.luau','work/startup.luau');
 run(process.execPath,['work/check-fun.cjs']);run(process.execPath,['work/check-startup.cjs']);
 const luau=process.env.LUAU_BIN||'luau',compiler=process.env.LUAU_COMPILE_BIN||'luau-compile';
 for(const f of ['dist/funality.luau','work/funality-main.luau','work/funality-Airflow.luau'])run(compiler,['--null',f]);
-for(const f of ['check-startup','check-airflow-startup','check-real-menu','check-fun','check-lifetime'])run(luau,['work/'+f+'.luau']);
+for(const f of ['check-logo','check-startup','check-airflow-startup','check-real-menu','check-fun','check-lifetime'])run(luau,['work/'+f+'.luau']);

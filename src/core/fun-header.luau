@@ -34,8 +34,12 @@ if FunalityBoot then
     end
     FunalityBoot:stage("creating menu")
 end
+-- LOGO_CORE
 -- CONFIG_CORE
-local Window=Airflow:Init({Name="funality",Keybind="M",UnlockMouse=false,Logo="http://www.roblox.com/asset/?id=118752982916680"})
+local windowOptions={Name="funality",Keybind="M",UnlockMouse=false,Logo="rbxassetid://0"}
+Airflow.Config=Airflow.Config or{};Airflow.Config.Logo=windowOptions.Logo
+local Window=Airflow:Init(windowOptions)
+installFunalityLogo(Window,windowOptions)
 if FunalityBoot then
     assert(Window and Window.Root and Window.Root.Parent,"Airflow returned an unparented window.")
     Window:SetVisible(true)

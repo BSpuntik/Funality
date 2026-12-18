@@ -1,5 +1,7 @@
 # funality
 
+<img src="assets/funality-logo-8175eb3b67a5.png" alt="funality" width="120">
+
 Source modules for the existing Roblox client script. The standalone script remains the executable artifact; source files share a lexical runtime during assembly and are not independent Roblox ModuleScripts.
 
 ## Build
@@ -54,3 +56,5 @@ The branch loader resolves the current GitHub commit through the public API (wit
 The Centipede module builds real PalletLightBrown body segments, two two-piece LadderLightBrown legs per segment and two ladder antennae. Defaults: six segments (six pallets and 26 ladders). Body frames sample the head's traveled path; left/right leg phases are staggered, feet remain planted between steps, and two-link IK places the knees. Surface rays handle floor/wall/top-ledge transitions; missing support holds the previous contact. Jump is disabled for this controller, and Stop restores movement, jump settings and character collisions. Segment count and spacing require rebuild; speed, height, turn response and step settings are live. WASD or mobile controls require the menu to be closed. This mode is mutually exclusive with Spider Legs, Blobman Control All, UFO and Cat Mech movement.
 
 Saturn Frozen mode locks its center only. Planet and ring rotation continue at the configured speed.
+
+The header uses the supplied custom PNG logo. It is cached at `funality/assets` via executor filesystem APIs and registered using `getcustomasset` (or `getsynasset`). Loading runs after GUI creation and never blocks menu startup; unsupported executors report the missing capability without stopping features.

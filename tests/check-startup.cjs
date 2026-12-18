@@ -69,3 +69,23 @@ assert(runtime and runtime.Unload,"Full menu initialization did not finish")
 runtime.Unload()
 print("PASS: full feature menu constructs using the real Airflow UI API, then unloads.")
 `);
+
+fs.writeFileSync('work/check-logo.luau',mock+'\nlocal RuntimeEnvironment=getfenv()\nlocal Unloaded=false\nlocal FunCleanup={}\nlocal Airflow={Config={}}\n'+fs.readFileSync('src/core/logo.luau','utf8')+'\n'+`
+local downloads=0
+function game:HttpGet(url,bypass)
+    downloads+=1;assert(bypass and url:find("funality-logo-8175eb3b67a5.png",1,true))
+    return string.char(137).."PNG"..string.char(13,10,26,10)..string.rep("x",551082)
+end
+getcustomasset=function(file)assert(mockFiles[file]and #mockFiles[file]==551090);return "rbxasset://"..file end
+local gui=Instance.new("ScreenGui",world);local logo=Instance.new("ImageLabel",gui);logo.Image="rbxassetid://0"
+local unrelated=Instance.new("ImageLabel",gui);unrelated.Image="rbxassetid://12345"
+Airflow.ScreenGui=gui
+local opts={Logo="rbxassetid://0"}
+installFunalityLogo({Root=gui},opts);pump(5)
+assert(downloads==1 and opts.Logo:find("rbxasset://",1,true)==1 and logo.Image==opts.Logo,"PNG logo did not register or update the UI")
+assert(unrelated.Image=="rbxassetid://12345","Logo loader changed unrelated icons")
+installFunalityLogo({Root=gui},opts);pump(5)
+assert(downloads==1,"Valid PNG cache was downloaded again")
+for _,cleanup in ipairs(FunCleanup)do cleanup()end
+print("PASS: custom PNG logo download, cache, asset registration, header update and unrelated icons.")
+`);
