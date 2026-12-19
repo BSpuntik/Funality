@@ -31,82 +31,95 @@ local function shape()
             end
         end
     end
-    -- Rounded horizontal rib cage: seven overlapping rings, not a hollow box.
-    for _,z in ipairs({-27,-18,-9,0,9,18,27})do
-        local factor=math.sqrt(1-(z/35)^2)
-        for i=0,9 do
-            local a=i*math.pi/5
-            local position=Vector3.new(20*factor*math.cos(a),36+16*factor*math.sin(a),z)
-            local normal=Vector3.new(position.X/400,(position.Y-36)/256,z/1225)
-            panel("ribcage","tv",position,normal,Vector3.new(-20*math.sin(a),16*math.cos(a),0))
+    -- Reuse broad panels for the silhouette; hard budget: 115 toys at five points.
+    for _,z in ipairs({-18,-6,6,18})do
+        local factor=math.sqrt(1-(z/28)^2)
+        for i=0,7 do
+            local angle=i*math.pi/4
+            local position=Vector3.new(14*factor*math.cos(angle),27+11*factor*math.sin(angle),z)
+            local normal=Vector3.new(position.X/196,(position.Y-27)/121,z/784)
+            panel("ribcage","tv",position,normal,Vector3.zAxis)
         end
     end
-    -- Visible wooden belly, shoulder blades and rounded, muscular haunches.
-    for _,z in ipairs({-20,-10,0,10,20})do
-        panel("belly","pallet",Vector3.new(0,21,z),-Vector3.yAxis)
-        panel("spine","pallet",Vector3.new(0,51,z),Vector3.yAxis)
+    for _,z in ipairs({-9,9})do
+        panel("belly","pallet",Vector3.new(0,16,z),-Vector3.yAxis)
+        panel("spine","pallet",Vector3.new(0,38,z),Vector3.yAxis)
     end
     for _,side in ipairs({-1,1})do
-        ellipsoid("haunch","tv",Vector3.new(side*13,29,21),Vector3.new(10,14,13),{-.45,.45},8)
-        ellipsoid("shoulder","tv",Vector3.new(side*13,32,-21),Vector3.new(8,13,10),{0},8)
+        for _,z in ipairs({12,21})do panel("haunch","tv",Vector3.new(side*14,25,z),Vector3.new(side,.12,.1),Vector3.yAxis)end
+        for _,z in ipairs({-21,-12})do panel("shoulder","tv",Vector3.new(side*12,27,z),Vector3.new(side,.1,-.12),Vector3.yAxis)end
     end
-    ellipsoid("neck","pallet",Vector3.new(0,42,-29),Vector3.new(13,13,12),{-.3,.35},8)
-    ellipsoid("head","tv",Vector3.new(0,53,-43),Vector3.new(14,12,13),{-.6,0,.6},10)
-    panel("crown","tv",Vector3.new(0,65,-43),Vector3.yAxis)
-    panel("jaw","pallet",Vector3.new(0,43,-49),-Vector3.yAxis)
-    -- Four independent limbs, with forward wrists and bent rear hocks.
+    ellipsoid("neck","pallet",Vector3.new(0,35,-22),Vector3.new(10,9,9),{0},4)
+    ellipsoid("head","tv",Vector3.new(0,44,-34),Vector3.new(11,10,10),{-.45,.45},6)
+    panel("crown","tv",Vector3.new(0,54,-34),Vector3.yAxis)
+    panel("jaw","pallet",Vector3.new(0,36,-40),-Vector3.yAxis)
     for _,side in ipairs({-1,1})do
         for _,front in ipairs({true,false})do
-            local x,z=side*14,front and -22 or 21
-            for _,level in ipairs({{y=22,z=z},{y=11,z=front and z-1 or z+4}})do
-                for i=0,3 do
-                    local a=i*math.pi*.5
-                    panel(front and "foreleg"or"hindleg","tv",Vector3.new(x+4*math.cos(a),level.y,level.z+4*math.sin(a)),Vector3.new(math.cos(a),0,math.sin(a)),Vector3.yAxis)
-                end
+            local x,z=side*10,front and -18 or 17
+            for i=0,2 do
+                local angle=i*math.pi*2/3
+                panel(front and "foreleg"or"hindleg","tv",Vector3.new(x+3.5*math.cos(angle),13,z+3.5*math.sin(angle)),Vector3.new(math.cos(angle),0,math.sin(angle)),Vector3.new(0,1,.25))
             end
-            local pawZ=front and -27 or 19
+            local pawZ=front and -22 or 15
             panel("paw","pallet",Vector3.new(x,3,pawZ),Vector3.yAxis)
-            panel("paw","tv",Vector3.new(x,4.5,pawZ),Vector3.yAxis)
-            for toe=-1,1 do panel("toe","tv",Vector3.new(x+toe*3,3,pawZ-5),Vector3.new(0,.9,-.35),Vector3.xAxis)end
+            panel("toe","tv",Vector3.new(x,4.2,pawZ-3),Vector3.new(0,.95,-.2),Vector3.xAxis)
         end
-        -- Paired cheek pads, brow ridges and narrow, recessed dark eyes.
-        ellipsoid("muzzle","pallet",Vector3.new(side*5,48,-55),Vector3.new(6,5,7),{0},6)
-        panel("eye surround","pallet",Vector3.new(side*7,56,-56.6),Vector3.new(side*.25,.08,-1),Vector3.xAxis)
-        local pupil=face(Vector3.new(side*7,56,-57.4),Vector3.new(side*.25,.08,-1),Vector3.xAxis)*CFrame.Angles(0,0,math.rad(side*78))
-        table.insert(parts,{role="eye",material="tv",frame=pupil})
-        panel("brow","tv",Vector3.new(side*8,61,-51),Vector3.new(side*.3,.5,-1),Vector3.xAxis)
-        -- Overlapping diamonds expose pointed upper corners for feline ears.
+        panel("muzzle","pallet",Vector3.new(side*4.5,40,-45),Vector3.new(side*.2,.2,-1),Vector3.xAxis)
+        panel("eye surround","pallet",Vector3.new(side*6,48,-43.5),Vector3.new(side*.2,.1,-1),Vector3.xAxis)
+        local eye=face(Vector3.new(side*6,48,-44.5),Vector3.new(side*.2,.1,-1),Vector3.xAxis)*CFrame.Angles(0,0,math.rad(side*78))
+        table.insert(parts,{role="eye",material="tv",frame=eye})
+        panel("brow","tv",Vector3.new(side*6.5,52,-40),Vector3.new(side*.2,.6,-1),Vector3.xAxis)
         for _,edge in ipairs({-1,1})do
-            local ear=face(Vector3.new(side*12+edge*2,66,-42),Vector3.new(0,0,-1),Vector3.xAxis)*CFrame.Angles(0,math.rad(edge*36),0)
+            local ear=face(Vector3.new(side*9+edge*1.5,58,-33),Vector3.new(0,0,-1),Vector3.xAxis)*CFrame.Angles(0,math.rad(edge*36),0)
             table.insert(parts,{role="ear",material="tv",frame=ear})
-            table.insert(parts,{role="ear inner",material="pallet",frame=ear*CFrame.new(0,.8,-1)})
+            if edge==1 then table.insert(parts,{role="ear inner",material="pallet",frame=ear*CFrame.new(0,.8,-1)})end
         end
-        for whisker=-1,1 do
-            local a=Vector3.new(side*8,48,-59)
-            local b=Vector3.new(side*29,48+whisker*4,-61)
-            table.insert(parts,{role="whisker",material="ladder",frame=segmentFrame(a,b,Vector3.yAxis)})
+        for _,whisker in ipairs({-1,1})do
+            local from=Vector3.new(side*7,41,-48)
+            local tip=Vector3.new(side*28,41+whisker*3,-50)
+            table.insert(parts,{role="whisker",material="ladder",frame=segmentFrame(from,tip,Vector3.yAxis)})
         end
     end
-    panel("nose","tv",Vector3.new(0,50,-61),Vector3.new(0,-.3,-1),Vector3.xAxis)
-    -- A thick raised tail curves away from the hips and tapers at its tip.
-    local tail={Vector3.new(0,37,29),Vector3.new(2,38,40),Vector3.new(6,42,51),Vector3.new(10,49,60),Vector3.new(12,58,66),Vector3.new(11,67,65)}
-    for i=1,#tail-1 do
-        local a,b=tail[i],tail[i+1]
-        local axis=(b-a).Unit
-        local right=axis:Cross(Vector3.yAxis)
-        if right.Magnitude<.01 then right=Vector3.xAxis end;right=right.Unit
+    panel("nose","tv",Vector3.new(0,42,-51),Vector3.new(0,-.3,-1),Vector3.xAxis)
+    local tail={Vector3.new(0,28,24),Vector3.new(2,31,35),Vector3.new(6,39,44),Vector3.new(8,50,48)}
+    for i=1,3 do
+        local from,to=tail[i],tail[i+1]
+        local axis=(to-from).Unit
+        local right=axis:Cross(Vector3.yAxis).Unit
         local up=right:Cross(axis).Unit
-        local radius=4.5-(i-1)*.7
-        if i==1 or i==3 then table.insert(parts,{role="tail core",material="ladder",frame=segmentFrame(a,tail[i+2],up)})end
+        if i<=2 then table.insert(parts,{role="tail core",material="ladder",frame=segmentFrame(from,tail[i+2],up)})end
         for j=0,3 do
             local angle=j*math.pi*.5
             local normal=right*math.cos(angle)+up*math.sin(angle)
-            panel("tail coat","tv",(a+b)*.5+normal*radius,normal,axis)
+            panel("tail coat","tv",(from+to)*.5+normal*(4-(i-1)),normal,axis)
         end
     end
     return parts
 end
 local layout=shape()
+local HOUSE_POINTS,RESERVED_POINTS,TOY_POINTS,MAX_TOYS=600,15,5,115
+local function checkBudget(tv,plot)
+    assert(#layout<=MAX_TOYS and #layout*TOY_POINTS<=HOUSE_POINTS-RESERVED_POINTS,"Cat layout exceeds the 585-point house budget.")
+    local wanted={[tv]=0,PalletLightBrown=0,LadderLightBrown=0}
+    for _,item in ipairs(layout)do
+        local name=item.material=="tv"and tv or(item.material=="pallet"and"PalletLightBrown"or"LadderLightBrown")
+        wanted[name]+=1
+    end
+    local items=Workspace:FindFirstChild("PlotItems")
+    local folder=plot and items and items:FindFirstChild(plot.Name)
+    local occupied,reusable=0,{}
+    for _,toy in ipairs(folder and folder:GetChildren()or{})do
+        if toy:IsA("Model")or toy:IsA("BasePart")then
+            occupied+=TOY_POINTS
+            local part=toyRoot(toy)
+            if wanted[toy.Name]and not ToyUse[toy]and toy:GetAttribute("Connected1")~=true and not toy:GetAttribute("AirflowPendingDelete")and part and not part.Anchored then reusable[toy.Name]=(reusable[toy.Name]or 0)+1 end
+        end
+    end
+    local fresh=0
+    for name,count in pairs(wanted)do fresh+=math.max(0,count-(reusable[name]or 0))end
+    local used=math.max(RESERVED_POINTS,occupied)
+    assert(used+fresh*TOY_POINTS<=HOUSE_POINTS,string.format("House has %d free points; Cat needs %d for new toys. Clear house toys, then Retry.",HOUSE_POINTS-used,fresh*TOY_POINTS))
+end
 local function televisionName()
     if televisionOverride~=""then return televisionOverride end
     local function television(text)
@@ -124,7 +137,7 @@ local function televisionName()
 end
 local counts={pallet=0,ladder=0,tv=0}
 for _,item in ipairs(layout)do counts[item.material]+=1 end
-main:AddParagraph({Name="Static sculpture",Content=string.format("Large standing cat: %d televisions, %d pallets, %d ladders. Rounded torso, shoulders/haunches, four paws with toes, cheek pads, eyes, pointed ears, whiskers and curved tail. Builds in a house and stays where built. No walking, player animation or tail animation.",counts.tv,counts.pallet,counts.ladder)})
+main:AddParagraph({Name="Static sculpture",Content=string.format("Large static cat: %d televisions, %d pallets, %d ladders. Total %d toys x 5 = %d house points; 15 reserved, 10 spare in a 600-point house. Existing house toys are checked before spawning. Rounded torso, four paws, muzzle, eyes, pointed ears, whiskers and curved tail. No animations; stays at its build location.",counts.tv,counts.pallet,counts.ladder,#layout,#layout*TOY_POINTS)})
 options:AddTextbox({Name="Cat television toy name",Default="",Placeholder="Auto-detect Flatscreen Television",Finished=true,Callback=function(v)televisionOverride=tostring(v):match("^%s*(.-)%s*$")end})
 options:AddButton({Name="Detect cat television",Callback=function()
     local ok,result=pcall(televisionName);notify("Realistic Cat",ok and("Television toy: "..result)or tostring(result))
@@ -150,11 +163,13 @@ ctx.takeToy=function(self,name,gen,...)
 end
 ctx.onStop=function()table.clear(slots);base=nil;ctx.ready=false end
 ctx:bindToggle(main,function(gen)
+    assert(#layout<=MAX_TOYS and #layout*TOY_POINTS<=HOUSE_POINTS-RESERVED_POINTS,"Cat layout exceeds the 585-point house budget.")
     local tv=televisionName() -- Resolve the actual place identifier before spawning anything.
     for _,other in ipairs(FunControllers)do
         if other.title=="Centipede"or other.title=="Spider Legs"or other.title=="Cat Mech"or other.title=="Control All"or other.title=="UFO"or other.title=="Mech Suit"then other:stop();other:sync(false)end
     end
     ctx:ensurePlot(gen)
+    checkBudget(tv,ctx.plot)
     local root=characterRoot();assert(root,"Character is unavailable.")
     local p=RaycastParams.new();p.FilterType=Enum.RaycastFilterType.Exclude;p.RespectCanCollide=true
     local exclude={LocalPlayer.Character}
