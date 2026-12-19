@@ -251,6 +251,7 @@ local centipedeVoid=false
 local centipedeCollisionMiss=false
 local centipedeObstacles={}
 local centipedeBumps=false
+local centipedeWallSeam=false
 function world:Raycast(origin,direction,params)
     if centipedeTestSurface and params and params.FilterType~=Enum.RaycastFilterType.Include then
         if centipedeCollisionMiss and params.RespectCanCollide then return end
@@ -275,7 +276,7 @@ function world:Raycast(origin,direction,params)
         end
         if direction.Z<-.00001 then
             local wall=(-30-origin.Z)/direction.Z;local point=origin+direction*wall
-            if point.Y>=0 and point.Y<=30 then candidate(wall,Vector3.zAxis)end
+            if point.Y>=0 and point.Y<=30 and not(centipedeWallSeam and math.abs(point.X-1010)<.5)then candidate(wall,Vector3.zAxis)end
         end
         return result
     end

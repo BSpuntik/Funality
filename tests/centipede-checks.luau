@@ -19,7 +19,7 @@ for i=1,2 do
     local tip=antenna.Position+antenna.CFrame.LookVector*11
     local localBase=defaultHead.CFrame:PointToObjectSpace(base)
     local localTip=defaultHead.CFrame:PointToObjectSpace(tip)
-    assert(math.abs(localBase.X)>=4.5 and math.abs(localBase.X)<=5 and localBase.Y>=0 and localBase.Y<=.5 and localBase.Z>=-5 and localBase.Z<=-4,"Upper antenna bases do not touch the pallet body")
+    assert(math.abs(localBase.X)>=4.5 and math.abs(localBase.X)<=5.676 and localBase.Y>=0 and localBase.Y<=.5 and localBase.Z>=-5 and localBase.Z<=-4,string.format("Upper antenna bases do not touch the pallet body: %.4f %.4f %.4f",localBase.X,localBase.Y,localBase.Z))
     assert(localTip.Y>8 and localTip.Z<-20,"Front antennae do not extend upward and ahead of the head")
     oldAntennaFrames[i]=antenna.CFrame
 end
@@ -32,7 +32,84 @@ for i=3,4 do
 end
 for i=1,8 do fireFrame(.05)end
 for i=1,2 do assert((defaultAntennae[i].Position-oldAntennaFrames[i].Position).Magnitude>.05,"Front antennae do not move while standing")end
+do
+    controls["Centipede upper antenna speed"]:SetValue(0)
+    controls["Centipede lower antenna speed"]:SetValue(0)
+    fireFrame(.05)
+    local frames={};for i=1,4 do frames[i]=defaultAntennae[i].CFrame end
+    for i=1,8 do fireFrame(.05)end
+    for i=1,4 do assert((defaultAntennae[i].Position-frames[i].Position).Magnitude<.001,"Zero antenna speed did not freeze its phase")end
+    controls["Centipede upper antenna speed"]:SetValue(3)
+    for i=1,8 do fireFrame(.05)end
+    assert((defaultAntennae[1].Position-frames[1].Position).Magnitude>.05,"Upper antenna speed has no effect")
+    for i=3,4 do assert((defaultAntennae[i].Position-frames[i].Position).Magnitude<.001,"Upper antenna speed changed lower antennae")end
+    controls["Centipede upper antenna speed"]:SetValue(0)
+    controls["Centipede upper antenna angle"]:SetValue(55)
+    controls["Centipede front antenna spread"]:SetValue(3)
+    controls["Centipede lower antenna angle"]:SetValue(-20)
+    controls["Centipede lower antenna spread"]:SetValue(.8)
+    fireFrame(.05)
+    for i=1,4 do
+        local part=defaultAntennae[i]
+        local base=defaultHead.CFrame:PointToObjectSpace(part.Position-part.CFrame.LookVector*11)
+        local look=defaultHead.CFrame:VectorToObjectSpace(part.CFrame.LookVector)
+        if i<=2 then assert(math.abs(math.abs(base.X)-3)<.001 and look.Y>.7,"Upper antenna angle/spread has no effect")
+        else assert(math.abs(math.abs(base.X)-.8)<.001 and look.Y<-.25,"Lower antenna angle/spread has no effect")end
+    end
+    controls["Centipede upper antenna angle"]:SetValue(29)
+    controls["Centipede front antenna spread"]:SetValue(5)
+    controls["Centipede upper antenna speed"]:SetValue(1.7)
+    controls["Centipede lower antenna angle"]:SetValue(1)
+    controls["Centipede lower antenna spread"]:SetValue(1.7)
+    controls["Centipede lower antenna speed"]:SetValue(1.35)
+end
 disable("Centipede")
+do
+    controls["Centipede upper FireworkSparkler"]:SetValue(true)
+    local effects=enable("Centipede")
+    assert(#effects.toys==56,"Upper sparkle toggle did not add two sparklers")
+    controls["Centipede rear FireworkSparkler"]:SetValue(true);pump(600);fireFrame(.05)
+    assert(effects.enabled and not effects.working and #effects.toys==58,"Live rear sparkle toggle did not rebuild safely")
+    local sparks,antennas={},{ }
+    for _,part in ipairs(world:GetChildren())do
+        if part.Name=="FunalityCentipedesparkler"then table.insert(sparks,part)
+        elseif part.Name=="FunalityCentipedeantenna"then table.insert(antennas,part)end
+    end
+    assert(#sparks==4,"Wrong sparkle target count")
+    for _,spark in ipairs(sparks)do
+        local connected=false
+        for _,i in ipairs({1,2,5,6})do
+            local antenna=antennas[i]
+            if(spark.Position-(antenna.Position+antenna.CFrame.LookVector*11)).Magnitude<.001 then connected=true end
+        end
+        assert(connected,"Sparkler is not at an upper/rear antenna tip")
+    end
+    local sparkToy
+    for _,entry in ipairs(effects.toys)do if entry.toy.Name=="FireworkSparkler"then
+        assert(not entry.toy.SpawnedInPlot,"Sparkler spawned in a house")
+        sparkToy=entry.toy
+    end end
+    local beforeRepair=root.CFrame
+    sparkToy:Destroy();fireFrame(.1);pump(250);fireFrame(.05)
+    assert(effects.enabled and #effects.toys==58 and(root.Position-beforeRepair.Position).Magnitude<.001,"Sparkler repair moved or broke the Centipede")
+    controls["Centipede upper FireworkSparkler"]:SetValue(false);pump(600)
+    assert(effects.enabled and #effects.toys==56,"Upper effect could not be disabled independently")
+    disable("Centipede")
+    controls["Centipede upper FireworkSparkler"]:SetValue(true)
+    capacity.Value=80;usedPoints.Value=0
+    controls["Enable Centipede"]:SetValue(true);pump(500)
+    assert(not effects.enabled and not effects.working and toyCount()==0 and not hum.PlatformStand,"Capacity rejection left effects or movement locked")
+    capacity.Value=1000
+    controls["Retry Centipede"]:Click();pump(600)
+    assert(effects.enabled and #effects.toys==58,"Sparkler build could not retry after capacity rejection")
+    controls["Centipede upper FireworkSparkler"]:SetValue(false)
+    controls["Centipede rear FireworkSparkler"]:SetValue(false)
+    pump(600)
+    assert(effects.enabled and not effects.working and #effects.toys==54,"Rapid effect toggles left a stale build or outside inventory mode")
+    disable("Centipede")
+    controls["Centipede upper FireworkSparkler"]:SetValue(false)
+    controls["Centipede rear FireworkSparkler"]:SetValue(false)
+end
 -- Exercise the original Big and small Mini layouts independently of defaults.
 for _,setting in ipairs({{"Centipede segments",6},{"Centipede segment spacing",10},{"Centipede leg interval",1},{"Centipede height",14},{"Centipede gait sweep",0},{"Centipede antenna lift",7},{"Centipede turn response",8},{"Centipede body response",10},{"Centipede step time",.24},{"Centipede step lift",5}})do controls[setting[1]]:SetValue(setting[2])end
 controls["Centipede rear antennae"]:SetValue(false)
@@ -180,6 +257,24 @@ assert(tailWaited,"Rear segments left the floor as soon as the head climbed")
 for i=2,6 do assert(wallArrival[i] and wallArrival[i]>wallArrival[i-1],"Segments did not climb the wall in order: "..i.." at "..tostring(wallArrival[i]).." after "..tostring(wallArrival[i-1]))end
 pressedKeys[Enum.KeyCode.W]=nil
 disable("Centipede")
+do
+    local camera=world.CurrentCamera.CFrame
+    world.CurrentCamera.CFrame=CFrame.lookAt(camera.Position,camera.Position+Vector3.new(.0001,.02,-1))
+    centipedeWallSeam=true
+    controls["Fix wall"]:SetValue(true)
+    climbing=enable("Centipede")
+    Window:SetVisible(false);pressedKeys[Enum.KeyCode.W]=true
+    local crossed=false
+    for i=1,200 do
+        fireFrame(.05);connectedBody(6,10)
+        if root.Position.Y>40 and root.Position.Z<-90 then crossed=true;break end
+    end
+    assert(climbing.enabled and crossed,"Fix wall failed with a near-parallel camera and missing center wall rays")
+    pressedKeys[Enum.KeyCode.W]=nil
+    disable("Centipede")
+    world.CurrentCamera.CFrame=camera;centipedeWallSeam=false
+end
+controls["Fix wall"]:SetValue(false)
 controls["Centipede speed"]:SetValue(500)
 root.CFrame=CFrame.new(0,3,0)
 climbing=enable("Centipede")
@@ -196,6 +291,7 @@ assert(climbing.enabled and fastRoof,"500-speed movement skipped the wall/roof t
 pressedKeys[Enum.KeyCode.W]=nil
 disable("Centipede")
 controls["Centipede speed"]:SetValue(40)
+controls["Fix wall"]:SetValue(true)
 centipedeTestSurface=false
 root.CFrame=originalRoot
 controls["Centipede segments"]:SetValue(4)

@@ -1,7 +1,11 @@
 do
+local function initializeCentipede()
 local tab=Window:DrawTab({Name="Centipede",Icon="bug"})
 local main=tab:AddSection({Name="Centipede",Position="left"})
 local options=tab:AddSection({Name="Body and gait",Position="right"})
+local upperOptions=tab:AddSection({Name="Upper antennae",Position="right"})
+local lowerOptions=tab:AddSection({Name="Lower antennae",Position="right"})
+local rearOptions=tab:AddSection({Name="Rear antennae",Position="left"})
 local ctx=Rig.new("Centipede",main);ctx.followOwnedSlots=true;ctx.followMaxLinearVelocity=600
 local input=game:GetService("UserInputService")
 local segments,spacing,speed,height=24,3.5,80,8
@@ -10,7 +14,9 @@ local turnResponse,stepTime,stepHeight,stride=6,.4,3,8
 local bodyResponse=18
 local legInterval,gaitSweep,waveSpacing,antennaLift=2,12,6,2
 local rearAntennae=true
-local frontAntennaHeight,frontAntennaSpread,antennaTime=4,5,0
+local frontAntennaHeight,frontAntennaSpread=4,5
+local antennaSettings={upperTime=0,lowerTime=0,upperAngle=29,upperSpeed=1.7,lowerAngle=1,lowerSpread=1.7,lowerSpeed=1.35,upperFireworks=false,rearFireworks=false,sparklerRemaining=0}
+local wallSettings={enabled=true}
 local bodyHalfWidth,bodyHalfDepth,bodyHalfThickness=5,5,.5
 local legHeight,legAngle,kneeAngle=-.5,0,22
 local gaitMotion=0
@@ -105,7 +111,8 @@ end
 local function moveInput()
     if Window.Toggle~=false or PointerState.editing or input:GetFocusedTextBox()then return Vector3.zero end
     local camera=Workspace.CurrentCamera
-    local look=camera and projected(camera.CFrame.LookVector,supportNormal)or nil
+    local look=wallSettings.enabled and math.abs(supportNormal.Y)<.65 and projected(Vector3.yAxis,supportNormal)or nil
+    look=look or(camera and projected(camera.CFrame.LookVector,supportNormal)or nil)
     look=look or projected(forward,supportNormal)or projected(Vector3.yAxis,supportNormal)or Vector3.zAxis
     local right=look:Cross(supportNormal).Unit
     local v=Vector3.zero
@@ -117,6 +124,24 @@ local function moveInput()
         local m=controlsModule:GetMoveVector();v=right*m.X-look*m.Z
     end
     return v.Magnitude>1 and v.Unit or v
+end
+local function surfaceAllowed(hit)
+    if not hit then return false end
+    if not wallSettings.enabled then return true end
+    if hit.Normal:Dot(supportNormal)<-.3 then return false end
+    if wallSettings.previous and distance-(wallSettings.changedAt or 0)<math.max(3,height*.65)
+        and hit.Normal:Dot(wallSettings.previous)>.95 and hit.Normal:Dot(supportNormal)<.65 then return false end
+    return true
+end
+local function surfaceProbe(origin,direction,p,side)
+    local hit=probe(origin,direction,p)
+    if surfaceAllowed(hit)then return hit end
+    if not wallSettings.enabled then return end
+    for _,sign in ipairs({-1,1})do
+        local offset=side*sign*1.5
+        hit=probe(origin+offset,direction,p)
+        if surfaceAllowed(hit)then return{Position=hit.Position-offset,Normal=hit.Normal,Instance=hit.Instance}end
+    end
 end
 local function bodyFrames(dt)
     -- Walk backward along the head's route, intersecting each link's sphere.
@@ -211,17 +236,18 @@ local function advance(dt,p)
         nextContact=transition.contact;nextNormal=transition.normal;look=transition.look
     elseif move.Magnitude>.01 then
         local direction=move.Unit
+        local side=direction:Cross(supportNormal).Unit
         local candidate=contact+direction*speed*dt
-        local wall=climb and probe(contact+supportNormal*height,direction*(height+speed*dt),p)
+        local wall=climb and surfaceProbe(contact+supportNormal*height,direction*(height+speed*dt),p,side)
         local wallPart=wall and wall.Instance
         local tallWall=not wallPart or not wallPart:IsA("BasePart")or wallPart.Size.Y>=12
         if wall and tallWall and wall.Normal:Dot(supportNormal)<.65 then
             nextContact=wall.Position;nextNormal=wall.Normal
             look=projected(direction,nextNormal)or projected(supportNormal,nextNormal)or forward
         else
-            local support=probe(candidate+supportNormal*(height+4),-supportNormal*(height+12),p)
+            local support=surfaceProbe(candidate+supportNormal*(height+4),-supportNormal*(height+12),p,side)
             if not support and climb then
-                support=probe(candidate+direction*2-supportNormal*.3,-direction*(height+14),p)
+                support=surfaceProbe(candidate+direction*2-supportNormal*.3,-direction*(height+14),p,side)
             end
             if support and(climb or support.Normal.Y>.55)then
                 nextContact=support.Position;nextNormal=support.Normal
@@ -234,6 +260,7 @@ local function advance(dt,p)
             end
         end
     end
+    if wallSettings.enabled and nextNormal:Dot(supportNormal)<.65 then wallSettings.previous=supportNormal;wallSettings.changedAt=distance end
     supportNormal=nextNormal
     -- Keep normal changes stable at floor/wall/ledge transitions.
     local response=math.max(turnResponse,speed/(spacing*2))
@@ -259,7 +286,7 @@ end
 local function update(dt)
     assert(root and root.Parent and LocalPlayer.Character==character,"Character changed. Retry Centipede.")
     if buildingAtHome then return end
-    antennaTime+=dt
+    antennaSettings.upperTime+=dt*antennaSettings.upperSpeed;antennaSettings.lowerTime+=dt*antennaSettings.lowerSpeed
     if height~=targetHeight then
         local newHeight=height+(targetHeight-height)*(1-math.exp(-12*dt))
         if math.abs(targetHeight-newHeight)<.02 then newHeight=targetHeight end
@@ -310,21 +337,26 @@ local function update(dt)
                 base=frame:PointToWorldSpace(Vector3.new(slot.side*3,1,5))
                 tip=frame:PointToWorldSpace(Vector3.new(slot.side*(8+math.sin(distance*.1)*.7),antennaLift,5+ladderLength*.85))
             elseif slot.lower then
-                local phase=antennaTime*1.35+slot.side*.8
-                local direction=Vector3.new(slot.side*(.14+math.sin(phase)*.025),.015+math.sin(phase*.9)*.02,-1).Unit
-                base=frame:PointToWorldSpace(Vector3.new(slot.side*math.min(1.7,bodyHalfWidth*.35),bodyHalfThickness*.6,-bodyHalfDepth*.85))
+                local phase=antennaSettings.lowerTime+slot.side*.8
+                local pitch=math.rad(antennaSettings.lowerAngle)+math.sin(phase*.9)*.02
+                local direction=Vector3.new(slot.side*(.14+math.sin(phase)*.025),math.tan(math.clamp(pitch,math.rad(-70),math.rad(75))),-1).Unit
+                base=frame:PointToWorldSpace(Vector3.new(slot.side*math.min(antennaSettings.lowerSpread,math.max(.5,bodyHalfWidth-.4)),bodyHalfThickness*.6,-bodyHalfDepth*.85))
                 tip=base+frame:VectorToWorldSpace(direction)*ladderLength
             else
-                local phase=antennaTime*1.7+slot.side*1.1
+                local phase=antennaSettings.upperTime+slot.side*1.1
                 local yaw=.40+math.sin(phase)*.07
-                local pitch=.40+frontAntennaHeight*.035+math.sin(phase*.83+.9)*.08
-                local direction=Vector3.new(slot.side*yaw,pitch,-.9).Unit
+                local pitch=math.rad(antennaSettings.upperAngle)+(frontAntennaHeight-4)*.025+math.sin(phase*.83+.9)*.07
+                local vertical=math.tan(math.clamp(pitch,math.rad(-70),math.rad(75)))*math.sqrt(yaw*yaw+.9*.9)
+                local direction=Vector3.new(slot.side*yaw,vertical,-.9).Unit
                 local spread=math.min(frontAntennaSpread,math.max(.5,bodyHalfWidth-.4))
                 base=frame:PointToWorldSpace(Vector3.new(slot.side*spread,bodyHalfThickness*.8,-bodyHalfDepth*.85))
                 tip=base+frame:VectorToWorldSpace(direction)*ladderLength
             end
             slot.part.CFrame=segmentFrame(base,tip,frame.UpVector)
         end
+    end
+    for _,slot in ipairs(slots)do
+        if slot.kind=="sparkler"then slot.part.CFrame=slot.antenna.part.CFrame*CFrame.new(0,0,-ladderLength*.5)end
     end
     ctx:followSlots(slots,dt)
 end
@@ -361,10 +393,29 @@ end
 -- Repairs use the same house inventory without moving the walking body there.
 local takeToy=ctx.takeToy
 ctx.takeToy=function(self,name,gen,...)
-    local home=self.ready and root and root.CFrame
+    local sparkler=name=="FireworkSparkler"
+    local home=(self.ready or sparkler)and root and root.CFrame
     local args=table.pack(...)
-    if home and self.needsPlot then buildingAtHome=true end
-    local ok,toy,part=pcall(function()return takeToy(self,name,gen,table.unpack(args,1,args.n))end)
+    local wasPlot,wasInventory=self.needsPlot,self.inventoryMode
+    if home and(self.needsPlot or sparkler)then buildingAtHome=true end
+    local ok,toy,part=pcall(function()
+        if sparkler then
+            self.needsPlot=false;self.inventoryMode="outside"
+            local plot=findOwnedPlot()
+            if plot and root and insidePlot(plot,root)then
+                local spawn=Workspace:FindFirstChild("SpawnLocation")
+                assert(spawn and spawn:IsA("BasePart"),"SpawnLocation is unavailable for outdoor sparkler spawning.")
+                root.CFrame=spawn.CFrame*CFrame.new(0,5,0);root.AssemblyLinearVelocity=Vector3.zero
+                task.wait(.2);self:check(gen)
+            end
+            self:leavePlot(gen)
+            self:waitToyCapacity(name,gen)
+            self:checkToyCapacity(name,math.max(1,antennaSettings.sparklerRemaining))
+        end
+        return takeToy(self,name,gen,table.unpack(args,1,args.n))
+    end)
+    if self.generation==gen then self.needsPlot=wasPlot;self.inventoryMode=wasInventory end
+    if sparkler and ok then antennaSettings.sparklerRemaining=math.max(0,antennaSettings.sparklerRemaining-1)end
     if home and self:active(gen)and root and root.Parent and LocalPlayer.Character==character then
         root.CFrame=home;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero
     end
@@ -383,7 +434,8 @@ ctx.onStop=function()
     table.clear(previousBody)
     root=nil;hum=nil;character=nil;contact=nil;supportNormal=nil;headFrame=nil;transition=nil;distance=0
     ctx.ready=false;buildingAtHome=false
-    gaitMotion=0;antennaTime=0
+    gaitMotion=0;antennaSettings.upperTime=0;antennaSettings.lowerTime=0;ctx.inventoryMode=nil
+    wallSettings.previous=nil;wallSettings.changedAt=nil;antennaSettings.sparklerRemaining=0
 end
 ctx:bindToggle(main,function(gen)
     for _,other in ipairs(FunControllers)do
@@ -392,7 +444,7 @@ ctx:bindToggle(main,function(gen)
     root=characterRoot();character=LocalPlayer.Character;hum=character and character:FindFirstChildOfClass("Humanoid")
     assert(root and hum,"Character is not ready.")
     local ok,enabled=pcall(function()return hum:GetStateEnabled(Enum.HumanoidStateType.Jumping)end);jumpWasEnabled=not ok or enabled
-    ctx.needsPlot=needsHouse()
+    ctx.inventoryMode=nil;ctx.needsPlot=needsHouse()
     if ctx.needsPlot then ctx:ensurePlot(gen)end
     height=targetHeight
     local hit=startingSurface(gen)
@@ -417,16 +469,30 @@ ctx:bindToggle(main,function(gen)
     add("antenna","LadderLightBrown",{side=-1});add("antenna","LadderLightBrown",{side=1})
     add("antenna","LadderLightBrown",{side=-1,lower=true});add("antenna","LadderLightBrown",{side=1,lower=true})
     if rearAntennae then add("antenna","LadderLightBrown",{side=-1,rear=true});add("antenna","LadderLightBrown",{side=1,rear=true})end
+    local antennaSlots=table.clone(slots)
+    for _,antenna in ipairs(antennaSlots)do
+        if antenna.kind=="antenna"and((antenna.rear and antennaSettings.rearFireworks)or(not antenna.rear and not antenna.lower and antennaSettings.upperFireworks))then
+            add("sparkler","FireworkSparkler",{antenna=antenna});antennaSettings.sparklerRemaining+=1
+        end
+    end
     update(0);ctx:step(RunService.PreSimulation,update)
     for i,slot in ipairs(slots)do
         ctx:statusText("building "..i.."/"..#slots)
-        ctx:attach(slot,slot.name,gen,slot.kind=="body"and alignBody or alignLadder);slot.building=false
+        ctx:attach(slot,slot.name,gen,slot.kind=="body"and alignBody or(slot.name=="FireworkSparkler"and alignToyLength or alignLadder));slot.building=false
     end
     ctx.ready=true
     ctx:watchSlots(slots)
 end)
 local function rebuild()
     if ctx.enabled or ctx.working then ctx:stop();ctx:sync(false);notify("Centipede","Enable or Retry to rebuild the body.")end
+end
+local function restartEffects()
+    if not(ctx.enabled or ctx.working)then return end
+    ctx:stop();ctx:sync(false)
+    local gen=ctx.generation
+    task.defer(function()
+        if not Unloaded and ctx.generation==gen then ctx:start(ctx.builder);ctx:sync(true)end
+    end)
 end
 local function setBodyHeight(value)
     local v=tonumber(value)
@@ -453,14 +519,24 @@ slider("Centipede leg angle",-70,70,0,function(v)legAngle=v end)
 slider("Centipede knee angle",-60,80,22,function(v)kneeAngle=v end)
 slider("Centipede gait sweep",0,25,12,function(v)gaitSweep=v end,1)
 slider("Centipede wave spacing",2,12,6,function(v)waveSpacing=v end,1)
-slider("Centipede antenna lift",0,12,2,function(v)antennaLift=v end,1)
-slider("Centipede front antenna height",0,12,4,function(v)frontAntennaHeight=v end,1)
-slider("Centipede front antenna spread",3,12,5,function(v)frontAntennaSpread=v end,1)
-options:AddToggle({Name="Centipede rear antennae",Default=true,Callback=function(v)if v~=rearAntennae then rearAntennae=v;rebuild()end end})
+sectionSlider(rearOptions,"Centipede antenna lift",0,12,2,function(v)antennaLift=v end,1)
+sectionSlider(upperOptions,"Centipede front antenna height",0,12,4,function(v)frontAntennaHeight=v end,1)
+sectionSlider(upperOptions,"Centipede upper antenna angle",-45,70,29,function(v)antennaSettings.upperAngle=v end,1)
+sectionSlider(upperOptions,"Centipede front antenna spread",.5,12,5,function(v)frontAntennaSpread=v end,1)
+sectionSlider(upperOptions,"Centipede upper antenna speed",0,6,1.7,function(v)antennaSettings.upperSpeed=v end,2)
+upperOptions:AddToggle({Name="Centipede upper FireworkSparkler",Default=false,Callback=function(v)if v~=antennaSettings.upperFireworks then antennaSettings.upperFireworks=v;restartEffects()end end})
+sectionSlider(lowerOptions,"Centipede lower antenna angle",-45,70,1,function(v)antennaSettings.lowerAngle=v end,1)
+sectionSlider(lowerOptions,"Centipede lower antenna spread",.3,5,1.7,function(v)antennaSettings.lowerSpread=v end,1)
+sectionSlider(lowerOptions,"Centipede lower antenna speed",0,6,1.35,function(v)antennaSettings.lowerSpeed=v end,2)
+rearOptions:AddToggle({Name="Centipede rear FireworkSparkler",Default=false,Callback=function(v)if v~=antennaSettings.rearFireworks then antennaSettings.rearFireworks=v;restartEffects()end end})
+rearOptions:AddToggle({Name="Centipede rear antennae",Default=true,Callback=function(v)if v~=rearAntennae then rearAntennae=v;rebuild()end end})
 slider("Centipede turn response",3,20,6,function(v)turnResponse=v end,1)
 slider("Centipede body response",3,25,18,function(v)bodyResponse=v end,1)
 slider("Centipede step time",.1,.6,.4,function(v)stepTime=v end,2)
 slider("Centipede step lift",0,20,3,function(v)stepHeight=v end,1)
 options:AddToggle({Name="Centipede wall climbing",Default=true,Callback=function(v)climb=v end})
-main:AddParagraph({Name="Movement",Content="Default: 24-section Mini, 12 leg pairs, two front antenna pairs and rear antennae; builds in a house. Upper front antennae attach to the head edges and angle upward; the lower pair sits closer together. Mini uses one ladder per leg; Big uses two. Up to 6 Mini sections at spacing 10 or less can build on the spot. Layout changes require rebuilding. Speed: 40-500 studs/s. Body height accepts a number or slider and changes smoothly. Close the menu for WASD/mobile movement. Toys and small bumps are ignored. Jump is disabled; Stop restores normal movement."})
+options:AddToggle({Name="Fix wall",Default=true,Callback=function(v)wallSettings.enabled=v;wallSettings.previous=nil;wallSettings.changedAt=nil end})
+main:AddParagraph({Name="Movement",Content="Default: 24-section Mini, 12 leg pairs, two front antenna pairs and rear antennae; builds in a house. Upper/lower sections independently set antenna angle, spread and motion speed (0 freezes that pair). Upper/rear FireworkSparkler toggles mount two sparklers per pair and rebuild an active Centipede automatically. Each sparkler needs 20 inventory points and spawns outdoors. Fix wall stabilizes wall direction, ignores brief reverse surface hits and checks beside seams; on vertical walls W climbs and S descends. Close the menu for movement. Toys and small bumps are ignored. Jump is disabled; Stop restores normal movement."})
+end
+initializeCentipede()
 end
