@@ -6,7 +6,7 @@ local options=tab:AddSection({Name="Materials",Position="right"})
 local ctx=Rig.new("Realistic Cat",main);ctx.followOwnedSlots=true;ctx.needsPlot=true
 ctx.keepPositionConstraints=true
 local slots={}
-local holding={slots={},poses=setmetatable({},{__mode="k"}),byToy=setmetatable({},{__mode="k"})}
+local holding={slots={},tokens=0,cursor=1,poses=setmetatable({},{__mode="k"}),byToy=setmetatable({},{__mode="k"})}
 local televisionOverride=""
 local base
 local function face(position,normal,tangent)
@@ -113,7 +113,7 @@ local function checkBudget(tv,plot)
     for _,toy in ipairs(folder and folder:GetChildren()or{})do
         if toy:IsA("Model")or toy:IsA("BasePart")then
             occupied+=TOY_POINTS
-            local part=toyRoot(toy)
+            local part=ctx:toyPart(toy)
             if wanted[toy.Name]and not ToyUse[toy]and toy:GetAttribute("Connected1")~=true and not toy:GetAttribute("AirflowPendingDelete")and part and not part.Anchored then reusable[toy.Name]=(reusable[toy.Name]or 0)+1 end
         end
     end
@@ -123,29 +123,46 @@ local function checkBudget(tv,plot)
     assert(used+fresh*TOY_POINTS<=HOUSE_POINTS,string.format("House has %d free points; Cat needs %d for new toys. Clear house toys, then Retry.",HOUSE_POINTS-used,fresh*TOY_POINTS))
 end
 local function televisionName()
-    if televisionOverride~=""then return televisionOverride end
-    local function television(text)
-        text=string.lower(tostring(text)):gsub("[%s_%-]","")
-        return text:find("television",1,true)or text:find("flatscreen",1,true)or text=="tv"
-    end
-    for _,container in ipairs({ReplicatedStorage,Workspace})do
-        for _,item in ipairs(container:GetDescendants())do
-            if item:IsA("Model")or item:IsA("Tool")then
-                if television(item.Name)or television(item:GetAttribute("DisplayName")or"")then return item.Name end
-            elseif item:IsA("StringValue")and television(item.Value)and(item.Name=="ToyName"or item.Name=="ToyId")then return item.Value end
+    -- Verified game catalog entry: FakeName="Flatscreen Television", SpacePoints=5.
+    return televisionOverride~=""and televisionOverride or"TelevisionFlatscreen"
+end
+function ctx:resolveToyRoot(toy)
+    if toy.Name~=televisionName()then return toyRoot(toy)end
+    local best,score,bestVisible
+    for _,piece in ipairs(toy:GetDescendants())do
+        if piece:IsA("BasePart")and not piece.Anchored then
+            local value=piece.Size.X*piece.Size.Y*piece.Size.Z
+            local visible=piece.Transparency<.99
+            if not best or(visible and not bestVisible)or(visible==bestVisible and value>score)then best=piece;score=value;bestVisible=visible end
         end
     end
-    error("Flatscreen Television was not found in the visible toy catalog. Spawn one television, then Retry; or enter its exact toy name in Materials.",0)
+    return bestVisible and best or nil
+end
+function ctx:ownsPhysics(part)
+    if not part or not part.Parent or part.Anchored then return false end
+    local native=RuntimeEnvironment.isnetworkowner
+    if type(native)=="function"then
+        local ok,result=pcall(native,part)
+        if ok and type(result)=="boolean"then return result end
+    end
+    local ok,age=pcall(function()return part.ReceiveAge end)
+    return ok and age==0
+end
+function ctx:claim(part,gen)
+    local deadline=os.clock()+3
+    repeat
+        self:check(gen);askOwner(part,true)
+        if self:ownsPhysics(part)then return end
+        task.wait(.15)
+    until os.clock()>deadline or not part.Parent
+    error("Cat could not control "..part.Name.." (anchored="..tostring(part.Anchored)..", ReceiveAge="..tostring(part.ReceiveAge).."). Retry after taking the toy.",0)
 end
 local counts={pallet=0,ladder=0,tv=0}
 for _,item in ipairs(layout)do counts[item.material]+=1 end
 main:AddParagraph({Name="Static sculpture",Content=string.format("Large static cat: %d televisions, %d pallets, %d ladders. Total %d toys x 5 = %d house points; 15 reserved, 10 spare in a 600-point house. Existing house toys are checked before spawning. Rounded torso, four paws, muzzle, eyes, pointed ears, whiskers and curved tail. No animations; stays at its build location.",counts.tv,counts.pallet,counts.ladder,#layout,#layout*TOY_POINTS)})
-options:AddTextbox({Name="Cat television toy name",Default="",Placeholder="Auto-detect Flatscreen Television",Finished=true,Callback=function(v)televisionOverride=tostring(v):match("^%s*(.-)%s*$")end})
-options:AddButton({Name="Detect cat television",Callback=function()
-    local ok,result=pcall(televisionName);notify("Realistic Cat",ok and("Television toy: "..result)or tostring(result))
-end})
+options:AddTextbox({Name="Cat television toy name",Default="",Placeholder="TelevisionFlatscreen (default)",Finished=true,Callback=function(v)televisionOverride=tostring(v):match("^%s*(.-)%s*$")end})
 ctx.prepareToy=function(toy)
-    local pivot=toyRoot(toy)
+    local pivot=ctx:resolveToyRoot(toy)
     assert(pivot,"Cat toy has no physical root.")
     local pose={origin=pivot.CFrame,offsets={}}
     holding.poses[toy]=pose
@@ -186,21 +203,16 @@ local function bindHolds(slot,gen)
     local primary=slot.controlled.AssemblyRootPart or slot.controlled
     local seen={}
     for _,hold in ipairs(holding.slots)do if hold.ownerSlot==slot then seen[hold.assembly]=true end end
-    for piece in pairs(pose.offsets)do
-        local assembly=piece.AssemblyRootPart or piece
+    local assemblies={primary}
+    for piece in pairs(pose.offsets)do if piece~=primary then table.insert(assemblies,piece.AssemblyRootPart or piece)end end
+    for _,assembly in ipairs(assemblies)do
         if not assembly.Parent or seen[assembly]then continue end
         seen[assembly]=true
         local hold
         if assembly==primary then
             hold={part=slot.part,controlled=slot.controlled,attachment=slot.attachment,target=slot.target,position=slot.position,orientation=slot.orientation}
         else
-            local deadline=os.clock()+3
-            repeat
-                ctx:check(gen);askOwner(assembly,true)
-                if isOwner(assembly)then break end
-                task.wait(.1)
-            until os.clock()>deadline
-            assert(isOwner(assembly),"The server did not grant ownership of a Cat toy assembly.")
+            ctx:claim(assembly,gen)
             local att=holdResource(slot,"Attachment",assembly)
             local target=holdResource(slot,"Attachment",slot.part)
             target.CFrame=slot.target.CFrame*slot.attachment.CFrame:Inverse()*(pose.offsets[assembly]or pose.origin:ToObjectSpace(assembly.CFrame))
@@ -227,6 +239,9 @@ local attach=ctx.attach
 ctx.attach=function(self,slot,name,gen,...)
     releaseHolds(slot)
     attach(self,slot,name,gen,...)
+    slot.position.Enabled=true;slot.position.RigidityEnabled=true;slot.orientation.Enabled=true
+    local goal=slot.part.CFrame*slot.target.CFrame*slot.attachment.CFrame:Inverse()
+    slot.controlled.CFrame=goal;slot.controlled.AssemblyLinearVelocity=Vector3.zero;slot.controlled.AssemblyAngularVelocity=Vector3.zero
     bindHolds(slot,gen)
     self:followSlots(holding.slots,0)
 end
@@ -243,17 +258,27 @@ local function keepFrozen(dt)
         end
     end
     for _,hold in ipairs(holding.slots)do
-        if not hold.assembly.Parent or not hold.gravity.Parent or not hold.position.Parent or not hold.orientation.Parent then
+        if not hold.assembly.Parent or not hold.controlled.Parent or not hold.part.Parent or not hold.attachment.Parent or not hold.target.Parent or not hold.gravity.Parent or not hold.position.Parent or not hold.orientation.Parent then
             ctx:repairSlot(hold.ownerSlot)
         else
             hold.gravity.Force=Vector3.new(0,hold.assembly.AssemblyMass*Workspace.Gravity,0)
-            hold.ownerTime+=dt
-            if hold.ownerTime>=.15 then
-                hold.ownerTime=0
-                if not isOwner(hold.controlled)then askOwner(hold.controlled,true);hold.lostTime=(hold.lostTime or 0)+.15 else hold.lostTime=0 end
-                if(hold.lostTime or 0)>=2 then ctx:repairSlot(hold.ownerSlot)end
-            end
+            if not ctx:ownsPhysics(hold.controlled)then hold.lostTime=(hold.lostTime or 0)+dt else hold.lostTime=0 end
+            if(hold.lostTime or 0)>=4 then ctx:repairSlot(hold.ownerSlot)end
         end
+    end
+    -- Refresh real physics control, including stale PartOwner labels, at a bounded rate.
+    holding.tokens=math.min(3,holding.tokens+dt*12)
+    while holding.tokens>=1 and #holding.slots>0 do
+        local selected
+        for _,hold in ipairs(holding.slots)do
+            if hold.controlled.Parent and not ctx:ownsPhysics(hold.controlled)and os.clock()-(hold.lastRequest or -10)>=.3 then selected=hold;break end
+        end
+        if not selected then
+            holding.cursor=(holding.cursor-1)%#holding.slots+1
+            selected=holding.slots[holding.cursor];holding.cursor+=1
+        end
+        if selected.controlled.Parent then askOwner(selected.controlled,true);selected.lastRequest=os.clock()end
+        holding.tokens-=1
     end
     ctx:followSlots(holding.slots,dt)
 end
@@ -268,7 +293,7 @@ ctx.takeToy=function(self,name,gen,...)
     if not ok then error(toy,0)end
     return toy,part
 end
-ctx.onStop=function()table.clear(slots);table.clear(holding.slots);table.clear(holding.poses);table.clear(holding.byToy);base=nil;ctx.ready=false end
+ctx.onStop=function()table.clear(slots);table.clear(holding.slots);table.clear(holding.poses);table.clear(holding.byToy);holding.tokens=0;holding.cursor=1;base=nil;ctx.ready=false end
 ctx:bindToggle(main,function(gen)
     assert(#layout<=MAX_TOYS and #layout*TOY_POINTS<=HOUSE_POINTS-RESERVED_POINTS,"Cat layout exceeds the 585-point house budget.")
     local tv=televisionName() -- Resolve the actual place identifier before spawning anything.
@@ -295,7 +320,7 @@ ctx:bindToggle(main,function(gen)
         ctx:statusText("building "..i.."/"..#slots)
         ctx:attach(slot,slot.name,gen,slot.name=="LadderLightBrown"and alignToyLength or alignToyPanel);slot.building=false
     end
-    ctx.ready=true;ctx:watchSlots(slots)
+    ctx.ready=true
 end)
 end
 initializeRealisticCat()

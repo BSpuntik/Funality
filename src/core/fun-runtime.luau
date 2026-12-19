@@ -256,6 +256,10 @@ function Rig:inventoryFolders()
     end
     return ownedFolders()
 end
+function Rig:toyPart(toy)
+    if self.resolveToyRoot then return self:resolveToyRoot(toy)end
+    return toyRoot(toy)
+end
 function Rig:takeToy(name,gen,fresh,spawnFrame,skipClaim)
     self:check(gen)
     fresh=fresh or self.forceFresh
@@ -263,7 +267,7 @@ function Rig:takeToy(name,gen,fresh,spawnFrame,skipClaim)
     for _, folder in ipairs(fresh and {}or self:inventoryFolders()) do
         for _, toy in ipairs(folder:GetChildren()) do
             if toy.Name==name and not ToyUse[toy] and toy:GetAttribute("Connected1")~=true and not toy:GetAttribute("AirflowPendingDelete") then
-                local part=toyRoot(toy)
+                local part=self:toyPart(toy)
                 if part and not part.Anchored then
                     ToyUse[toy]=self
                     table.insert(self.toys,{toy=toy,created=false,frame=toy:GetPivot(),part=part,
@@ -347,9 +351,9 @@ function Rig:takeToy(name,gen,fresh,spawnFrame,skipClaim)
     ToyUse[found]=self
     SpawnClaims[found]=nil
     table.insert(self.toys,{toy=found,created=true})
-    local part=toyRoot(found)
+    local part=self:toyPart(found)
     deadline=os.clock()+4
-    while not part and found.Parent and os.clock()<deadline do self:check(gen); task.wait(.1);part=toyRoot(found)end
+    while not part and found.Parent and os.clock()<deadline do self:check(gen);task.wait(.1);part=self:toyPart(found)end
     if not part then error("Spawned toy has no movable part: "..name,0) end
     if self.prepareToy then self.prepareToy(found,gen)end
     if not skipClaim then self:claim(part,gen)end
@@ -502,7 +506,8 @@ function Rig:followSlots(slots,dt)
     for _,slot in ipairs(slots)do
         local part,att,target=slot.controlled,slot.attachment,slot.target
         if not(part and part.Parent and att and att.Parent and target and target.Parent)then continue end
-        local owned=isOwner(part)
+        local owned
+        if self.ownsPhysics then owned=self:ownsPhysics(part)else owned=isOwner(part)end
         if slot.position and slot.position.Parent then slot.position.Enabled=not owned or self.keepPositionConstraints==true end
         if slot.orientation and slot.orientation.Parent then slot.orientation.Enabled=not owned or self.keepPositionConstraints==true end
         if not owned then slot.lastGoal=nil;continue end

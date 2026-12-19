@@ -460,9 +460,14 @@ function spawn:InvokeServer(name,cf)
     local toy=Instance.new("Model");toy.Name=name;toy.FixtureSpawnFrame=cf
     local part=addPart(toy,"SoundPart");part.CFrame=cf
     part.Size=name=="LadderLightBrown"and Vector3.new(2,22,1)or Vector3.new(11.35,1,11.35)
-    if name=="TelevisionBlack"or name=="TestFlatPanel"then
-        part.Size=Vector3.new(12,8,2);part.AssemblyMass=4
-        local stand=addPart(toy,"UnweldedStand");stand.Size=Vector3.new(6,2,3);stand.CFrame=cf*CFrame.new(0,-5,2);stand.AssemblyMass=2
+    if name=="TelevisionFlatscreen"or name=="TestFlatPanel"then
+        part.Size=Vector3.new(1,1,1);part.Transparency=1;part.AssemblyMass=.2
+        toy.BoundsFrame=cf;toy.BoundsSize=Vector3.new(12,12,4)
+        task.delay(.15,function()
+            if not toy.Parent then return end
+            local screen=addPart(toy,"DisplayPanel");screen.Size=Vector3.new(12,8,2);screen.CFrame=cf;screen.AssemblyMass=4;screen.ReceiveAge=.3
+            local stand=addPart(toy,"UnweldedStand");stand.Size=Vector3.new(6,2,3);stand.CFrame=cf*CFrame.new(0,-5,2);stand.AssemblyMass=2
+        end)
     end
     if name=="FireworkSparkler"then
         local stick=addPart(toy,"Stick");stick.Size=Vector3.new(1,10,1);stick.CFrame=cf

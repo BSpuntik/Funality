@@ -1,9 +1,6 @@
 do
 assert(tabs["Realistic Cat"],"Realistic Cat tab is missing")
 local ctx=controller("Realistic Cat")
-controls["Enable Realistic Cat"]:SetValue(true);pump(100)
-assert(not ctx.enabled and not ctx.working and toyCount()==0,"Missing TV catalog should fail before creating partial geometry")
-local template=Instance.new("Model",storage:FindFirstChild("MenuToys"));template.Name="TelevisionBlack"
 local originalRoot=root.CFrame
 local originalPlatform=hum.PlatformStand
 local houseFolder=plotItems:FindFirstChild(plot.Name)
@@ -20,6 +17,10 @@ for _,toy in ipairs(occupied)do assert(toy.Parent==houseFolder,"Budget failure d
 controls["Retry Realistic Cat"]:Click();pump(1500)
 assert(ctx.enabled and not ctx.working and #ctx.toys==115,"Large detailed cat did not build all its panels")
 assert(#ctx.toys*5==575 and #ctx.toys*5+15==590 and #ctx.toys<=117,"Cat exceeds the real 600-point house budget")
+for _,entry in ipairs(ctx.toys)do if entry.toy.Name=="TelevisionFlatscreen"then
+    local primary=entry.toy:FindFirstChild("AirflowFunPosition",true)
+    assert(primary and primary.Parent.Name=="DisplayPanel","Cat selected the invisible sound marker as its physical root")
+end end
 assert(ctx.plot==plot and hum.PlatformStand==originalPlatform,"Static cat changed character physics or did not use a house")
 local counts={}
 for _,entry in ipairs(ctx.toys)do
@@ -27,7 +28,7 @@ for _,entry in ipairs(ctx.toys)do
     assert(entry.toy.SpawnedInPlot,"Realistic Cat spawned outside the house")
     assert(not toyRoot(entry.toy).CanCollide,"Realistic Cat can fling the player")
 end
-assert(counts.TelevisionBlack==90 and counts.PalletLightBrown==19 and counts.LadderLightBrown==6,"Wrong detailed cat materials")
+assert(counts.TelevisionFlatscreen==90 and counts.PalletLightBrown==19 and counts.LadderLightBrown==6,"Wrong detailed cat materials")
 fireFrame(.05)
 local physicalFrames={}
 local assemblyCount=0
@@ -44,20 +45,31 @@ for _,entry in ipairs(ctx.toys)do
         end
     end
 end
-assert(assemblyCount==205,"Unwelded television stands were not included in static holding")
+assert(assemblyCount==295,"Unwelded television stands were not included in static holding")
 do
     local toy
-    for _,entry in ipairs(ctx.toys)do if entry.toy.Name=="TelevisionBlack"then toy=entry.toy;break end end
+    for _,entry in ipairs(ctx.toys)do if entry.toy.Name=="TelevisionFlatscreen"then toy=entry.toy;break end end
     local late=Instance.new("Part");late.Name="LateTelevisionPiece";late.CFrame=toy.FixtureSpawnFrame*CFrame.new(4,-2,1);late.AssemblyMass=3;late.Parent=toy
     fireFrame(.05);pump(80);fireFrame(.05)
     local latePosition=late.CFrame
     assert(late:FindFirstChildWhichIsA("AlignPosition")and late:FindFirstChild("FunalityCatHoldVectorForce"),"Late television assembly was left unheld")
     late.ReceiveAge=.3
+    local staleLabel=Instance.new("StringValue",late);staleLabel.Name="PartOwner";staleLabel.Value=player.Name
     local requests=late.OwnerRequests or 0
     for i=1,5 do fireFrame(.05)end
     assert((late.OwnerRequests or 0)>requests and late.ReceiveAge==0,"Static subassembly ownership was not recovered")
     assert((late.Position-latePosition.Position).Magnitude<.001,"Late assembly moved during ownership recovery")
     physicalFrames[late]=late.CFrame
+end
+do
+    local function requests()
+        local count=0
+        for part in pairs(physicalFrames)do count+=(part.OwnerRequests or 0)end
+        return count
+    end
+    local before=requests()
+    for i=1,100 do fireFrame(.05)end
+    assert(requests()>before and requests()-before<=63,"Ownership renewals are missing or exceed the bounded 12-per-second schedule")
 end
 for part in pairs(physicalFrames)do
     part.CFrame=part.CFrame*CFrame.new(0,-6,0)
@@ -93,18 +105,18 @@ assert(stand,"No standalone television assembly fixture")
 stand:Destroy();fireFrame(.1);pump(500)
 assert(ctx.enabled and #ctx.toys==115,"Missing TV subassembly did not repair its toy")
 disable("Realistic Cat")
-template.Name="TestFlatPanel";template:SetAttribute("DisplayName","Flatscreen Television")
+controls["Cat television toy name"]:SetValue("TestFlatPanel")
 controls["Enable Realistic Cat"]:SetValue(true);pump(1500)
-assert(ctx.enabled and not ctx.working,"TV display-name detection failed")
+assert(ctx.enabled and not ctx.working,"Explicit TV identifier override failed")
 local exact=0
 for _,entry in ipairs(ctx.toys)do if entry.toy.Name=="TestFlatPanel"then exact+=1 end end
-assert(exact==90,"TV resolver used a guessed identifier instead of the catalog name")
+assert(exact==90,"Explicit TV identifier override was ignored")
 disable("Realistic Cat")
 spawnFault="throw";controls["Enable Realistic Cat"]:SetValue(true);pump(100)
 assert(not ctx.enabled and not ctx.working and toyCount()==0,"Rejected cat build leaked resources")
 spawnFault=nil;controls["Retry Realistic Cat"]:Click();pump(1500)
 assert(ctx.enabled and #ctx.toys==115,"Cat build could not retry")
 disable("Realistic Cat")
-template:Destroy();root.CFrame=originalRoot
-print("PASS: large static Realistic Cat anatomy, exact TV catalog detection, house construction, fixed pose, repair, failed-build cleanup and retry.")
+controls["Cat television toy name"]:SetValue("");root.CFrame=originalRoot
+print("PASS: large static Realistic Cat anatomy, automatic TelevisionFlatscreen spawning, physical-panel selection and bounded ownership renewal, house construction, fixed pose, repair, failed-build cleanup and retry.")
 end
