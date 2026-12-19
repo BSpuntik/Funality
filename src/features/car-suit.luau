@@ -13,6 +13,11 @@ local toyPoses=setmetatable({},{__mode="k"})
 local unit=2
 local autoBoard=true
 local nativeSpeed=30
+local wheelPhase=0
+local wheelRadius=math.sqrt(4.25)*2
+local groundY=-5.5
+local lastPosition,lastLook
+local steering=0
 local tokens,cursor=0,0
 local function hum()return LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")end
 local function piloting()local h=hum();return h and seat and h.SeatPart==seat and seat.Occupant==h end
@@ -22,19 +27,27 @@ local function layout()
     local function rod(role,center,direction)
         table.insert(result,{role=role,frame=segmentFrame(center-direction.Unit*2,center+direction.Unit*2,Vector3.yAxis)})
     end
-    -- Solid floor, full-height lower doors, short sloped hood and a raised open cabin.
-    for x=-2.5,2.5,1 do for _,z in ipairs({-4,0,4})do rod("floor",Vector3.new(x,-1.7,z),Vector3.zAxis)end end
+    -- Narrow floor and open wheel arches keep the lower silhouette off the tyres.
+    for x=-1.5,1.5,1 do for _,z in ipairs({-4,0,4})do rod("floor",Vector3.new(x,-1.7,z),Vector3.zAxis)end end
     for _,side in ipairs({-1,1})do
-        for _,y in ipairs({-.6,.4})do for _,z in ipairs({-4,0,4})do rod("side",Vector3.new(side*3,y,z),Vector3.zAxis)end end
+        rod("side",Vector3.new(side*3,-.6,0),Vector3.zAxis)
+        rod("side",Vector3.new(side*3,.4,0),Vector3.zAxis)
         rod("window sill",Vector3.new(side*3,.75,1),Vector3.zAxis)
-    end
-    for _,x in ipairs({-1,1})do
-        for _,z in ipairs({-6,-5,-4,-3})do rod("hood",Vector3.new(x,.3+(z+6)*.22,z),Vector3.xAxis)end
-        for _,z in ipairs({4.5,5.5})do rod("trunk",Vector3.new(x,1.15,z),Vector3.xAxis)end
-        for _,y in ipairs({-.8,.2,.9})do
-            rod("nose",Vector3.new(x,y,-6.25),Vector3.xAxis)
-            rod("rear",Vector3.new(x,y,6),Vector3.xAxis)
+        for _,z in ipairs({-3.8,3.8})do
+            rod("fender",Vector3.new(side*3,z<0 and .85 or 1.35,z),Vector3.new(0,z<0 and .3 or 0,1))
         end
+    end
+    for _,side in ipairs({-1,1})do
+        -- Five overlapping crosswise strips taper inward and slope down into a low nose.
+        for row=0,4 do
+            local z=-6+row*.8
+            local center=Vector3.new(side*(.2+row*.2),-.9+row*.425,z)
+            rod("hood",center,Vector3.xAxis)
+            result[#result].frame=segmentFrame(center-Vector3.xAxis*2,center+Vector3.xAxis*2,Vector3.new(0,1,-.53125))
+        end
+        for _,z in ipairs({4.5,5.5})do rod("trunk",Vector3.new(side,1.15,z),Vector3.xAxis)end
+        rod("nose",Vector3.new(side*.2,-1.45,-6.45),Vector3.xAxis)
+        for _,y in ipairs({-.8,.2,.9})do rod("rear",Vector3.new(side,y,6),Vector3.xAxis)end
     end
     for x=-2.5,2.5,1 do rod("roof",Vector3.new(x,3.2,1.2),Vector3.zAxis)end
     for _,side in ipairs({-1,1})do
@@ -43,11 +56,18 @@ local function layout()
             local down=Vector3.new(side*.06,front and -.78 or -.92,front and -.626 or .392).Unit
             rod(front and "A pillar"or"C pillar",top+down*2,down)
         end
+        for _,front in ipairs({true,false})do for spoke=0,7 do
+            local angle=spoke*math.pi/8
+            local center=Vector3.new(side*3.45,-.69,front and -3.8 or 3.8)
+            local direction=Vector3.new(0,math.cos(angle),math.sin(angle))
+            table.insert(result,{role="wheel",side=side,front=front,spoke=angle,
+                frame=segmentFrame(center-direction*2,center+direction*2,Vector3.xAxis)})
+        end end
     end
     return result
 end
 local shape=layout()
-assert(#shape==66,"Unexpected Car Suit hull budget.")
+assert(#shape==86,"Unexpected Car Suit hull budget.")
 local function owned(part)
     local fn=RuntimeEnvironment.isnetworkowner
     if type(fn)=="function"then local ok,v=pcall(fn,part);if ok then return v end end
@@ -117,7 +137,7 @@ local function alignCube(slot,toy,part,attachment)
     assert(axes[1]>.05 and axes[3]>axes[2]*2,"TetracubeI dimensions are unavailable or not rod-shaped.")
     if not ctx.measured then
         -- The native toy is a four-cube rod: keep its real size rather than resizing it.
-        unit=axes[3]/4;ctx.measured=true
+        unit=axes[3]/4;wheelRadius=math.sqrt((axes[3]*.5)^2+(axes[2]*.5)^2);ctx.measured=true
         for _,s in ipairs(slots)do s.part.CFrame=bodyFrame()*CFrame.new(s.localFrame.Position*unit)*s.localFrame.Rotation end
     end
 end
@@ -155,7 +175,25 @@ local function update(dt)
         for part,offset in pairs(tractorOffsets)do if part.Parent then part.CFrame=buildPose*offset;part.AssemblyLinearVelocity=Vector3.zero;part.AssemblyAngularVelocity=Vector3.zero end end
     end
     local basis=bodyFrame()
-    for _,slot in ipairs(slots)do slot.part.CFrame=basis*CFrame.new(slot.localFrame.Position*unit)*slot.localFrame.Rotation end
+    if ctx.ready and lastPosition and dt>0 then
+        local delta=basis.Position-lastPosition
+        local direction=lastLook+basis.LookVector
+        if direction.Magnitude<.01 then direction=basis.LookVector end
+        -- Ignore long teleports; genuine forward/reverse displacement drives rolling.
+        if delta.Magnitude<math.max(10,nativeSpeed*dt*3)then wheelPhase=(wheelPhase-delta:Dot(direction.Unit)/wheelRadius)%(math.pi*2)end
+    end
+    lastPosition=basis.Position;lastLook=basis.LookVector
+    local steer=tonumber(seat.SteerFloat)or tonumber(seat.Steer)or 0
+    steering+=(math.clamp(steer,-1,1)*.35-steering)*(1-math.exp(-9*dt))
+    for _,slot in ipairs(slots)do
+        if slot.role=="wheel"then
+            local center=Vector3.new(slot.side*3.45*unit,groundY+wheelRadius,slot.front and -3.8*unit or 3.8*unit)
+            local rotation=CFrame.Angles(0,slot.front and steering or 0,0)*CFrame.Angles(wheelPhase,0,0)
+            local direction=rotation:VectorToWorldSpace(Vector3.new(0,math.cos(slot.spoke),math.sin(slot.spoke)))
+            local up=rotation:VectorToWorldSpace(Vector3.xAxis)
+            slot.part.CFrame=basis*segmentFrame(center-direction*unit*2,center+direction*unit*2,up)
+        else slot.part.CFrame=basis*CFrame.new(slot.localFrame.Position*unit)*slot.localFrame.Rotation end
+    end
     tokens=math.min(3,tokens+dt*12)
     while tokens>=1 and #holds>0 do
         cursor=cursor%#holds+1;local hold=holds[cursor]
@@ -168,7 +206,7 @@ ctx.onStop=function()
     local h=hum();if h and piloting()then h.Sit=false;h.Jump=true end
     if buildHome and buildCharacter==LocalPlayer.Character then local root=characterRoot();if root then root.CFrame=buildHome;root.AssemblyLinearVelocity=Vector3.zero end end
     table.clear(slots);table.clear(holds);table.clear(tractorOffsets);table.clear(toyPoses)
-    tractor=nil;seat=nil;ctx.ready=false;ctx.measured=false;buildHome=nil;buildPose=nil;buildCharacter=nil;tokens=0;cursor=0
+    tractor=nil;seat=nil;ctx.ready=false;ctx.measured=false;buildHome=nil;buildPose=nil;buildCharacter=nil;tokens=0;cursor=0;wheelPhase=0;lastPosition=nil;lastLook=nil;steering=0
 end
 ctx:bindToggle(main,function(gen)
     for _,other in ipairs(FunControllers)do
@@ -178,7 +216,7 @@ ctx:bindToggle(main,function(gen)
     local folder=Workspace.PlotItems:FindFirstChild(ctx.plot.Name)
     local used=15
     for _,toy in ipairs(folder:GetChildren())do if toy:IsA("Model")or toy:IsA("BasePart")then used+=toy.Name=="TractorGreen"and 10 or 5 end end
-    assert(used+10+#shape*5<=600,"Car Suit needs 340 house points plus existing toys/reserve. Clear house toys, then Retry.")
+    assert(used+10+#shape*5<=600,"Car Suit needs 440 house points plus existing toys/reserve. Clear house toys, then Retry.")
     local root=characterRoot();assert(root,"Character is unavailable.")
     buildHome=root.CFrame;buildCharacter=LocalPlayer.Character
     tractor=ctx:takeToy("TractorGreen",gen,true,root.CFrame*CFrame.new(0,3,-8))
@@ -200,11 +238,12 @@ ctx:bindToggle(main,function(gen)
     end end
     assert(bottom<math.huge,"The tractor has no physical ground-contact parts.")
     tractor:PivotTo(CFrame.new(0,support.Position.Y+.15-bottom,0)*tractor:GetPivot())
+    groundY=seat.CFrame:PointToObjectSpace(Vector3.new(seat.Position.X,support.Position.Y+.15,seat.Position.Z)).Y
     buildPose=tractor:GetPivot()
     for _,part in ipairs(tractor:GetDescendants())do if part:IsA("BasePart")then tractorOffsets[part]=buildPose:ToObjectSpace(part.CFrame)end end
     ctx:step(RunService.PreSimulation,update)
     for _,item in ipairs(shape)do
-        local slot={role=item.role,localFrame=item.frame,part=newRigTarget(ctx,"FunalityCar "..item.role),building=true}
+        local slot={role=item.role,side=item.side,front=item.front,spoke=item.spoke,localFrame=item.frame,part=newRigTarget(ctx,"FunalityCar "..item.role),building=true}
         slot.part.CFrame=bodyFrame()*CFrame.new(item.frame.Position*unit)*item.frame.Rotation;table.insert(slots,slot)
     end
     for i,slot in ipairs(slots)do
@@ -213,7 +252,7 @@ ctx:bindToggle(main,function(gen)
     end
     ctx:check(gen)
     root.CFrame=buildHome;root.AssemblyLinearVelocity=Vector3.zero;buildHome=nil;buildCharacter=nil
-    ctx.ready=true;ctx:followSlots(holds,0)
+    ctx.ready=true;update(0)
     if autoBoard then local ok,err=pcall(board,gen);if not ok and ctx:active(gen)then notify("Car Suit",tostring(err))end end
 end)
 main:AddButton({Name="Board Car Suit",Callback=function()
@@ -226,7 +265,7 @@ main:AddButton({Name="Exit Car Suit",Callback=function()
 end})
 options:AddToggle({Name="Car auto board",Default=true,Callback=function(v)autoBoard=v end})
 sectionSlider(options,"Car tractor speed",5,70,30,function(v)nativeSpeed=v;if ctx.ready and seat then ctx:property(seat,"MaxSpeed",v)end end)
-main:AddParagraph({Name="Car body",Content="Reference-inspired compact TetracubeI body: 66 real four-cube rods (330 points) and a native TractorGreen (10 points). Builds in a house; measured toy size sets the body spacing. Open windscreen/side windows, raised roof, sloped hood and complete lower body. The tractor keeps its wheels, suspension, collisions and normal driving. Close the menu to drive. Exit leaves the body on the tractor; Stop removes this build."})
+main:AddParagraph({Name="Car body",Content="Reference-inspired TetracubeI car: 54 body rods, 32 wheel rods and a native tractor (440 points total). Builds in a house; measured toy size sets the body spacing. Low tapered nose, sloped hood, open wheel arches and raised cabin. Four 8-rod wheels roll with actual forward/reverse travel; the front pair steer. The tractor keeps its wheels, suspension, collisions and normal driving. Close the menu to drive. Exit leaves the body on the tractor; Stop removes this build."})
 end
 initializeCarSuit()
 end
