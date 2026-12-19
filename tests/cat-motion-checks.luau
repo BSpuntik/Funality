@@ -70,17 +70,40 @@ for _,ear in ipairs(ears)do
 end
 assert(rightMin-leftMax>2,"Cat ears touch or overlap")
 headAtPlayer()
+local faceRoles={"whisker","muzzle","eye","ear","brow"}
+local faceRest,faceMoves={},{}
+for _,role in ipairs(faceRoles)do faceRest[role]=parts(role)[1].CFrame;faceMoves[role]=0 end
+for i=1,220 do
+    fireFrame(.025)
+    for _,role in ipairs(faceRoles)do
+        local frame=parts(role)[1].CFrame
+        local difference=(frame.Position-faceRest[role].Position).Magnitude+(frame.RightVector-faceRest[role].RightVector).Magnitude
+        faceMoves[role]=math.max(faceMoves[role],difference)
+    end
+end
+for _,role in ipairs(faceRoles)do assert(faceMoves[role]>.025,"Cat facial animation is missing for "..role)end
+assert(faceMoves.brow>2,"Cat blink did not close the brow over its eye")
+controls["Cat facial animation"]:SetValue(0);fireFrame(.05)
+local still={};for _,role in ipairs(faceRoles)do still[role]=parts(role)[1].CFrame end
+for i=1,20 do fireFrame(.05)end
+for _,role in ipairs(faceRoles)do assert((parts(role)[1].Position-still[role].Position).Magnitude<.001,"Disabled facial motion still moves "..role)end
+controls["Cat facial animation"]:SetValue(1)
 Window:SetVisible(false)
 hum.MoveDirection=Vector3.new(0,0,-1);root.AssemblyLinearVelocity=Vector3.new(0,0,-12)
-local raised,planted=false,false
+local raised,planted,rolled=false,false,false
+local previousPaw=parts("paw")[1].CFrame
 for i=1,24 do
     root.CFrame=root.CFrame*CFrame.new(0,0,-.6)
     fireFrame(.05);headAtPlayer()
+    local pawFrame=parts("paw")[1].CFrame
+    assert((pawFrame.Position-previousPaw.Position).Magnitude<2.1,"Walking paw snapped between gait phases")
+    rolled=rolled or(pawFrame.UpVector-previousPaw.UpVector).Magnitude>.005
+    previousPaw=pawFrame
     local up,down=false,false
     for _,paw in ipairs(parts("paw"))do if paw.Position.Y>3.5 then up=true elseif math.abs(paw.Position.Y-3)<.1 then down=true end end
     raised=raised or up;planted=planted or(up and down)
 end
-assert(debug:GetAttribute("State")=="Walking"and raised and planted,"Calm four-beat walking does not alternate lifting feet")
+assert(debug:GetAttribute("State")=="Walking"and raised and planted and rolled,"Calm four-beat walking does not alternate lifting feet")
 connectedAppendages()
 hum.MoveDirection=Vector3.zero;root.AssemblyLinearVelocity=Vector3.zero
 for i=1,20 do fireFrame(.05)end
@@ -122,13 +145,16 @@ for i=1,3 do nativeStep()end
 assert(debug:GetAttribute("State")=="Preparing"and not hum.Jump and not jumpEnabled,"Jump skipped its crouched preparation")
 for i=1,4 do nativeStep()end
 assert(debug:GetAttribute("State")=="Airborne"and state==Enum.HumanoidStateType.Jumping,"Prepared jump did not trigger a real Humanoid jump")
+assert(Vector3.new(root.AssemblyLinearVelocity.X,0,root.AssemblyLinearVelocity.Z).Magnitude>=19.9,"Cat jump did not produce its forward pounce")
 hum.FloorMaterial=Enum.Material.Air;root.AssemblyLinearVelocity=Vector3.new(0,35,0)
 root.CFrame=CFrame.new(root.Position.X,50,root.Position.Z)*root.CFrame.Rotation
 for i=1,3 do fireFrame(.05);headAtPlayer()end
 connectedAppendages()
 local beforeLanding=parts("paw")[1].Position.Y
 root.AssemblyLinearVelocity=Vector3.new(0,-20,0);fireFrame(.05)
-assert(parts("paw")[1].Position.Y<beforeLanding-3,"Descending Cat did not extend its front paws for landing")
+assert(math.abs(parts("paw")[1].Position.Y-beforeLanding)<1.5,"Descending Cat snapped its paws instead of blending the reach")
+for i=1,8 do fireFrame(.05);connectedAppendages()end
+assert(parts("paw")[1].Position.Y<beforeLanding-1,"Descending Cat did not gradually extend its front paws for landing")
 hum.FloorMaterial=Enum.Material.Concrete;state=Enum.HumanoidStateType.Running;root.AssemblyLinearVelocity=Vector3.zero
 for i=1,24 do nativeStep()end
 fireFrame(.05);headAtPlayer()

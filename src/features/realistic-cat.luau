@@ -366,7 +366,7 @@ ctx:bindToggle(main,function(gen)
     assert(#layout<=MAX_TOYS and #layout*TOY_POINTS<=HOUSE_POINTS-RESERVED_POINTS,"Cat layout exceeds the 585-point house budget.")
     local tv=televisionName() -- Resolve the actual place identifier before spawning anything.
     for _,other in ipairs(FunControllers)do
-        if other.title=="Centipede"or other.title=="Spider Legs"or other.title=="Cat Mech"or other.title=="Control All"or other.title=="UFO"or other.title=="Mech Suit"then other:stop();other:sync(false)end
+        if other.title=="Centipede"or other.title=="Spider Legs"or other.title=="Control All"or other.title=="UFO"or other.title=="Mech Suit"then other:stop();other:sync(false)end
     end
     if motion.enabled then ctx:ensureHouseBarrier(gen)end
     ctx:ensurePlot(gen)

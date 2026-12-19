@@ -445,92 +445,10 @@ assert(hum.SeatPart==pilot,"UFO could not be boarded again")
 disable("UFO")
 hum.SeatPart=nil;pilot.Occupant=nil;hum.Sit=false
 Window:SetVisible(true)
-assert(tabs["Cat Mech"],"Cat Mech tab is missing")
-hum.Jump=false;hum.FloorMaterial=Enum.Material.Grass
-local cat=enable("Cat Mech")
-assert(cat.ready and #cat.toys==40 and insidePlot(plot,root),"Cat Mech did not build its forty real toys in a house")
-local catCounts={}
-local bodyMarker,pawMarker,tailMarker,eyeMarker
-for _,entry in ipairs(cat.toys)do
-    local toy=entry.toy
-    catCounts[toy.Name]=(catCounts[toy.Name]or 0)+1
-    assert(toy.SpawnedInPlot,"A cat toy was not spawned in the house")
-    local part=toyRoot(toy)
-    assert(not part.CanCollide and not part.CanTouch,"Cat parts can collide with or stick to the avatar")
-    local marker=part:FindFirstChild("AirflowFunPosition").Attachment1.Parent
-    if marker.Name=="FunalityCatbody"then bodyMarker=marker end
-    if marker.Name=="FunalityCatpaw"then pawMarker=marker end
-    if marker.Name=="FunalityCattail"then tailMarker=marker end
-    if marker.Name=="FunalityCateye"then
-        eyeMarker=marker
-        assert(toy:FindFirstChildWhichIsA("PointLight",true).Enabled,"Cat lantern eye is not lit")
-        assert(toy:FindFirstChildWhichIsA("BodyForce",true).Force.Magnitude==0,"Paper Lantern float force fights the cat rig")
-    end
-end
-assert(catCounts.PalletLightBrown==28 and catCounts.LadderLightBrown==4 and catCounts.NinjaKunai==6 and catCounts.JapaneseLantern==2,"Cat material counts are wrong")
-fireFrame(.05)
-local catStart=bodyMarker.Position
-local catRootStart=root.CFrame
-root.CFrame=root.CFrame*CFrame.new(5,8,2);fireFrame(0)
-assert((bodyMarker.Position-catStart-(root.Position-catRootStart.Position)).Magnitude<.001,"Cat does not follow avatar jumps or position immediately")
-local tailBefore=tailMarker.Position
-fireFrame(.1)
-assert((tailMarker.Position-tailBefore).Magnitude>.01,"Cat ladder tail does not wag while idle")
-hum.MoveDirection=Vector3.new(1,0,0)
-local pawBefore=pawMarker.Position
-for i=1,5 do fireFrame(.05)end
-assert((pawMarker.Position-pawBefore).Magnitude>.1,"Walking does not animate the cat paws")
-hum.MoveDirection=Vector3.zero
-Window:SetVisible(false)
-local standingY=bodyMarker.Position.Y-root.Position.Y
-services.UserInputService.InputBegan:Fire({KeyCode=Enum.KeyCode.C},false)
-for i=1,12 do fireFrame(.05)end
-assert(bodyMarker.Position.Y-root.Position.Y<standingY-1.5,"Holding C did not lower the cat into its lying pose")
-services.UserInputService.InputEnded:Fire({KeyCode=Enum.KeyCode.C})
-for i=1,12 do fireFrame(.05)end
-assert(math.abs(bodyMarker.Position.Y-root.Position.Y-standingY)<.1,"Releasing crouch did not stand the cat up")
-controls["Cat lie down"]:SetValue(true)
-for i=1,12 do fireFrame(.05)end
-assert(bodyMarker.Position.Y-root.Position.Y<standingY-1.5,"Cat lie toggle did not work")
-hum.FloorMaterial=Enum.Material.Air;hum.Jump=true
-for i=1,12 do fireFrame(.05)end
-assert(bodyMarker.Position.Y-root.Position.Y>standingY-.1,"Jumping does not release the cat lying pose")
-hum.Jump=false;hum.FloorMaterial=Enum.Material.Grass
-controls["Cat lie down"]:SetValue(false)
-controls["Cat crouch key"]:SetValue("LeftControl")
-services.UserInputService.InputBegan:Fire({KeyCode=Enum.KeyCode.LeftControl},false)
-for i=1,12 do fireFrame(.05)end
-assert(bodyMarker.Position.Y-root.Position.Y<standingY-1.5,"Custom cat crouch key failed")
-services.UserInputService.WindowFocusReleased:Fire()
-for i=1,12 do fireFrame(.05)end
-assert(bodyMarker.Position.Y-root.Position.Y>standingY-.1,"Lost window focus left the cat crouching")
-controls["Cat crouch key"]:SetValue("C")
-local savedHip=hum.HipHeight;hum.HipHeight=savedHip-1
-for i=1,12 do fireFrame(.05)end
-assert(bodyMarker.Position.Y-root.Position.Y<standingY-1.5,"Native crouch HipHeight was not detected")
-hum.HipHeight=savedHip
-local eyeToy
-for _,entry in ipairs(cat.toys)do if entry.toy.Name=="JapaneseLantern"then eyeToy=entry.toy;break end end
-root.CFrame=spawnLocation.CFrame*CFrame.new(0,5,0);pump(3)
-local repairHome=root.CFrame
-eyeToy:Destroy();fireFrame(.1);pump(200);fireFrame(.05)
-assert(cat.enabled and not cat.repairing and #cat.toys==40,"Missing cat eye was not repaired")
-assert((root.Position-repairHome.Position).Magnitude<.001,"Cat repair left the player teleported into the house")
-controls["Cat position X"]:SetValue(3);controls["Cat tail speed"]:SetValue(1.7)
-local catConfig=Config:snapshot()
-controls["Cat position X"]:SetValue(0)
-Config:apply(catConfig,true);pump(350)
-assert(cat.enabled and #cat.toys==40 and controls["Cat position X"].Value==3 and controls["Cat tail speed"].Value==1.7,"Cat config did not restore settings and rebuild")
-disable("Cat Mech")
-controls["Cat position X"]:SetValue(0);controls["Cat tail speed"]:SetValue(.9)
-spawnFault="throw";controls["Enable Cat Mech"]:SetValue(true);pump(100)
-assert(not cat.enabled and not cat.working and toyCount()==0,"Failed Cat Mech build leaked toys or locked retry")
-spawnFault=nil;controls["Retry Cat Mech"]:Click();pump(350)
-assert(cat.enabled and not cat.working and #cat.toys==40,"Cat Mech did not recover after a spawn rejection")
-disable("Cat Mech")
-Window:SetVisible(true)
+assert(not tabs["Cat Mech"]and not controls["Enable Cat Mech"],"Removed Cat Mech is still available")
 assert(not tabs["Car Suit"]and not controls["Enable Car Suit"],"Removed car remains in menu")
 ${fs.readFileSync("tests/animator-checks.luau","utf8")}
+root.CFrame=CFrame.new(0,3,0);root.AssemblyLinearVelocity=Vector3.zero;hum.Jump=false;hum.FloorMaterial=Enum.Material.Grass
 ${fs.readFileSync("tests/centipede-checks.luau","utf8")}
 ${fs.readFileSync("tests/realistic-cat-checks.luau","utf8")}
 ${fs.readFileSync("tests/cat-motion-checks.luau","utf8")}
@@ -597,7 +515,6 @@ controls.Edit:Click()
 enable("Tail")
 enable("Saturn")
 enable("UFO")
-enable("Cat Mech")
 
 enable("Centipede")
 rightArm.CFrame=root.CFrame*CFrame.new(1.5,0,0)
@@ -622,7 +539,7 @@ assert(next(renderBindings)==nil and #FunCleanup==0 and services.UserInputServic
 assert(not PointerState.editing and grabbingScript.Enabled and not playerGui:FindFirstChild("FunalityMouseEditor"),"Unload leaked the mouse editor or left grabbing disabled")
 controls["Enable Wings"]:SetValue(true);pump(10)
 assert(not controller("Wings").enabled and toyCount()==0,"A feature restarted after unload")
-print("PASS: Car Suit removed; Cat Mech construction, walking, crouch, jump, tail, lanterns, repair, config and retry; Tail and Kunai capacity; UFO hull, lamp, flight and parking; direct cursor drag and selection; movement arrows; Rotation rings; Done restores grabbing and pointer; Saturn pallet/sparkler/mixed rings and capacity; presets/configs; all existing feature and unload regression checks.")
+print("PASS: Car Suit removed; Cat Mech removed; Realistic Cat facial animation, smooth gait, pounce and recovery; Tail and Kunai capacity; UFO hull, lamp, flight and parking; direct cursor drag and selection; movement arrows; Rotation rings; Done restores grabbing and pointer; Saturn pallet/sparkler/mixed rings and capacity; presets/configs; all existing feature and unload regression checks.")
 `;
 const mock=fs.readFileSync('work/mock-json.luau','utf8')+'\n'+fs.readFileSync('work/mock-roblox.luau','utf8');
 const reboot=`

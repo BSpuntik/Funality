@@ -10601,7 +10601,7 @@ ctx.onStop=function()
 end
 ctx:bindToggle(main,function(gen)
     for _,other in ipairs(FunControllers)do
-        if other.title=="Spider Legs"or other.title=="Control All"or other.title=="UFO"or other.title=="Cat Mech"then other:stop();other:sync(false)end
+        if other.title=="Spider Legs"or other.title=="Control All"or other.title=="UFO"or other.title=="Realistic Cat"then other:stop();other:sync(false)end
     end
     root=characterRoot();character=LocalPlayer.Character;hum=character and character:FindFirstChildOfClass("Humanoid")
     assert(root and hum,"Character is not ready.")
@@ -12622,193 +12622,6 @@ sectionSlider(options,"Tail follow response",20,100,45,function(v)followSpeed=v 
 main:AddParagraph({Name="Movement",Content="Position follows your avatar immediately; rotation uses a fast adjustable response. XYZ offsets and pitch update live (positive pitch lifts the tail). React to move speeds up the wag while walking. Sparkler costs 20 points; Kunai costs 5. Toy/count changes require Retry."})
 end
 
-if FunalityBoot then FunalityBoot:stage("Cat Mech")end
-do
-local tab=Window:DrawTab({Name="Cat Mech",Icon="cat"})
-local main=tab:AddSection({Name="Cat Mech",Position="left"})
-local options=tab:AddSection({Name="Cat movement",Position="right"})
-local ctx=Rig.new("Cat Mech",main);ctx.followOwnedSlots=true
-local input=game:GetService("UserInputService")
-local slots={}
-local phase,wag,lie,movement=0,0,0,0
-local tailLength,tailSpeed,tailSwing=48,.9,5
-local tailCount=4
-local crouchKey="C"
-local forcedLie,autoLie,prepareBarrier=false,true,true
-local offsetX,offsetY,offsetZ=0,0,0
-local rotation,standingHip,trackedCharacter
-local crouchHeld=false
-local function humanoid()
-    local character=LocalPlayer.Character
-    return character and character:FindFirstChildOfClass("Humanoid")
-end
-ctx.prepareToy=function(toy)
-    local function prepare(object)
-        if object:IsA("BasePart")then
-            ctx:property(object,"CanCollide",false);ctx:property(object,"CanTouch",false)
-        elseif object:IsA("BodyForce")or object:IsA("BodyThrust")then
-            ctx:property(object,"Force",Vector3.zero)
-        elseif object:IsA("BodyVelocity")or object:IsA("BodyPosition")then
-            ctx:property(object,"MaxForce",Vector3.zero)
-        elseif object:IsA("VectorForce")or object:IsA("LinearVelocity")or object:IsA("AngularVelocity")then
-            ctx:property(object,"Enabled",false)
-        elseif object:IsA("WeldConstraint")and object.Name=="StickyWeld"then
-            ctx:property(object,"Enabled",false)
-        end
-    end
-    for _,object in ipairs(toy:GetDescendants())do prepare(object)end
-    ctx:listen(toy.DescendantAdded,prepare)
-end
-local takeToy=ctx.takeToy
-ctx.takeToy=function(self,name,gen,...)
-    local root=characterRoot()
-    local home=self.ready and root and root.CFrame
-    local character=LocalPlayer.Character
-    local args=table.pack(...)
-    local ok,toy,part=pcall(function()
-        self:ensurePlot(gen)
-        return takeToy(self,name,gen,table.unpack(args,1,args.n))
-    end)
-    if home and self:active(gen)and character==LocalPlayer.Character and root.Parent then
-        root.CFrame=home;root.AssemblyLinearVelocity=Vector3.zero
-    end
-    if not ok then error(toy,0)end
-    return toy,part
-end
-local function alignCenter(_,toy,part,attachment)
-    local bounds=toy:GetBoundingBox()
-    attachment.CFrame=part.CFrame:ToObjectSpace(bounds)
-end
-local function makeSlot(kind,name,frame,extra)
-    local slot=extra or{}
-    slot.kind=kind;slot.name=name;slot.localFrame=frame or CFrame.new()
-    slot.part=newRigTarget(ctx,"FunalityCat"..kind);slot.building=true
-    table.insert(slots,slot)
-    return slot
-end
-local function airborne(hum)
-    if hum.FloorMaterial==Enum.Material.Air or hum.Jump then return true end
-    local ok,state=pcall(function()return hum:GetState()end)
-    return ok and(state==Enum.HumanoidStateType.Jumping or state==Enum.HumanoidStateType.Freefall)
-end
-local function update(dt)
-    local root,hum=characterRoot(),humanoid()
-    if not root or not hum then return end
-    if LocalPlayer.Character~=trackedCharacter then error("Character changed; rebuild Cat Mech.",0)end
-    rotation=rotation and rotation:Lerp(root.CFrame.Rotation,1-math.exp(-45*dt))or root.CFrame.Rotation
-    local velocity=root.AssemblyLinearVelocity
-    local moving=math.max(Vector3.new(velocity.X,0,velocity.Z).Magnitude,hum.MoveDirection.Magnitude*hum.WalkSpeed)
-    movement+=(math.clamp(moving/16,0,1.5)-movement)*(1-math.exp(-10*dt))
-    local jumping=airborne(hum)
-    local hipCrouch=standingHip and hum.HipHeight<standingHip-.35
-    local wantsLie=not jumping and(forcedLie or(autoLie and(crouchHeld or hipCrouch)))
-    lie+=((wantsLie and 1 or 0)-lie)*(1-math.exp(-12*dt))
-    phase+=dt*(2+movement*7)
-    wag+=dt*math.pi*2*tailSpeed*(.5+movement)
-    local base=CFrame.new(root.Position)*rotation*CFrame.new(offsetX,offsetY,offsetZ)
-    local body=base*CFrame.new(0,-lie*2.5,0)*CFrame.Angles(math.rad(-3)*lie,0,0)
-    local head=body*CFrame.new(0,-lie*.5,-lie*1.5)*CFrame.Angles(math.rad(8)*lie,0,0)
-    local function tailPoint(t)
-        return body:PointToWorldSpace(Vector3.new(math.sin(wag-t*4)*tailSwing*t^1.2,
-            4+(6+2*lie)*t+math.cos(wag*.6-t*2)*t,9+tailLength*t))
-    end
-    for _,slot in ipairs(slots)do
-        if slot.kind=="tail"then
-            slot.part.CFrame=segmentFrame(tailPoint((slot.index-1)/tailCount),tailPoint(slot.index/tailCount),body.UpVector)
-        elseif slot.kind=="leg"or slot.kind=="paw"then
-            local cycle=phase+slot.diagonal
-            local stride=math.sin(cycle)*movement*2*(1-lie)
-            local lift=math.max(0,math.cos(cycle))*movement*1.4*(1-lie)
-            local standing=slot.localFrame*CFrame.new(0,lift,stride)
-            local resting=CFrame.new(slot.side*7,slot.kind=="paw"and -1.5 or .2,slot.front and -10 or 9)
-                *CFrame.Angles(0,0,slot.kind=="leg"and slot.side*math.rad(75)or 0)
-                *slot.localFrame.Rotation
-            if jumping then
-                standing=standing*CFrame.new(0,2,slot.front and 1.5 or -1.5)*CFrame.Angles(math.rad(slot.front and -20 or 20),0,0)
-            end
-            slot.part.CFrame=base*standing:Lerp(resting,lie)
-        elseif slot.kind=="head"or slot.kind=="ear"or slot.kind=="eye"or slot.kind=="whisker"then
-            slot.part.CFrame=head*slot.localFrame
-        else slot.part.CFrame=body*slot.localFrame end
-    end
-    ctx:followSlots(slots,dt)
-end
-ctx.onStop=function()
-    table.clear(slots);rotation=nil;standingHip=nil;trackedCharacter=nil
-    ctx.ready=false;crouchHeld=false;lie=0;movement=0
-end
-ctx:bindToggle(main,function(gen)
-    for _,other in ipairs(FunControllers)do
-        if other~=ctx and(other.title=="Spider Legs"or other.title=="Control All"or other.title=="Mech Suit"or other.title=="UFO"or other.title=="Centipede")then
-            other:stop();other:sync(false)
-        end
-    end
-    if prepareBarrier then ctx:ensureHouseBarrier(gen)end
-    ctx:ensurePlot(gen)
-    local hum=humanoid();assert(hum,"Character is unavailable.")
-    trackedCharacter=LocalPlayer.Character;standingHip=hum.HipHeight
-    phase=0;wag=0
-    -- Ten panels surround the player without a solid local substitute model.
-    for _,z in ipairs({-5,5})do
-        makeSlot("body","PalletLightBrown",CFrame.new(0,9,z))
-        makeSlot("body","PalletLightBrown",CFrame.new(0,-1,z))
-        for _,side in ipairs({-1,1})do makeSlot("body","PalletLightBrown",CFrame.new(side*6,4,z)*CFrame.Angles(0,0,math.pi/2))end
-    end
-    for _,z in ipairs({-10,10})do makeSlot("body","PalletLightBrown",CFrame.new(0,4,z)*CFrame.Angles(math.pi/2,0,0))end
-    -- Box-shaped head, two pointed ears, and lanterns on its front face.
-    for _,y in ipairs({2,13})do makeSlot("head","PalletLightBrown",CFrame.new(0,y,-15))end
-    for _,x in ipairs({-5.5,5.5})do makeSlot("head","PalletLightBrown",CFrame.new(x,7.5,-15)*CFrame.Angles(0,0,math.pi/2))end
-    for _,z in ipairs({-20.5,-9.5})do makeSlot("head","PalletLightBrown",CFrame.new(0,7.5,z)*CFrame.Angles(math.pi/2,0,0))end
-    for _,side in ipairs({-1,1})do
-        for _,slope in ipairs({-1,1})do
-            makeSlot("ear","PalletLightBrown",CFrame.new(side*5+slope*1.8,15.5,-15)*CFrame.Angles(0,0,slope*math.rad(65)))
-        end
-        makeSlot("eye","JapaneseLantern",CFrame.new(side*3.1,8.2,-22))
-        for i=-1,1 do
-            local a=Vector3.new(side*3,4.5,-22)
-            local b=Vector3.new(side*12,4.5+i*2,-23)
-            makeSlot("whisker","NinjaKunai",segmentFrame(a,b,Vector3.yAxis))
-        end
-        for _,front in ipairs({true,false})do
-            local z=front and -7 or 7
-            local data={side=side,front=front,diagonal=(side==(front and -1 or 1))and 0 or math.pi}
-            makeSlot("leg","PalletLightBrown",CFrame.new(side*6,2.5,z)*CFrame.Angles(0,0,math.pi/2),data)
-            makeSlot("paw","PalletLightBrown",CFrame.new(side*6,-1.5,z-1),{
-                side=side,front=front,diagonal=data.diagonal,
-            })
-        end
-    end
-    for i=1,tailCount do makeSlot("tail","LadderLightBrown",nil,{index=i})end
-    update(0);ctx:step(RunService.PreSimulation or RunService.Heartbeat,update)
-    ctx:listen(input.InputBegan,function(key,processed)
-        if processed or Window.Toggle~=false or PointerState.editing or input:GetFocusedTextBox()then return end
-        if key.KeyCode==Enum.KeyCode[crouchKey]then crouchHeld=true end
-    end)
-    ctx:listen(input.InputEnded,function(key)if key.KeyCode==Enum.KeyCode[crouchKey]then crouchHeld=false end end)
-    ctx:listen(input.WindowFocusReleased,function()crouchHeld=false end)
-    for i,slot in ipairs(slots)do
-        ctx:statusText("building "..i.."/"..#slots)
-        local align=slot.kind=="eye"and alignCenter or((slot.kind=="tail"or slot.kind=="whisker")and alignToyLength or alignToyPanel)
-        ctx:attach(slot,slot.name,gen,align);slot.building=false
-    end
-    ctx.ready=true;ctx:watchSlots(slots)
-end)
-options:AddToggle({Name="Cat lie when crouching",Default=true,Callback=function(v)autoLie=v end})
-options:AddToggle({Name="Cat lie down",Default=false,Callback=function(v)forcedLie=v end})
-options:AddKeybind({Name="Cat crouch key",Default="C",Callback=function(v)
-    local name=typeof(v)=="EnumItem"and v.Name or tostring(v):gsub("Enum.KeyCode%.","")
-    if Enum.KeyCode[name]then crouchKey=name;crouchHeld=false end
-end})
-options:AddToggle({Name="Cat prepare house barrier",Default=true,Callback=function(v)prepareBarrier=v end})
-sectionSlider(options,"Cat tail length",20,80,48,function(v)tailLength=v end,1)
-sectionSlider(options,"Cat tail speed",.1,3,.9,function(v)tailSpeed=v end,2)
-sectionSlider(options,"Cat tail swing",0,12,5,function(v)tailSwing=v end,1)
-sectionSlider(options,"Cat position X",-20,20,0,function(v)offsetX=v end,1)
-sectionSlider(options,"Cat position Y",-15,20,0,function(v)offsetY=v end,1)
-sectionSlider(options,"Cat position Z",-20,20,0,function(v)offsetZ=v end,1)
-main:AddParagraph({Name="Cat controls",Content="Builds around your character in an owned or free house: 28 pallets, 4 ladders, 6 Kunai and 2 Paper Lanterns (JapaneseLantern). Move and jump normally. Close the menu and hold C to lie down; Cat crouch key is configurable. Also detects lowered Humanoid.HipHeight. Cat lie down is available as a toggle. Jumping tucks the paws and releases the resting pose. No seat or forced character animation is required. House Barrier prepares outdoor movement; removed toys are repaired."})
-end
-
 if FunalityBoot then FunalityBoot:stage("Realistic Cat")end
 do
 local function initializeRealisticCat()
@@ -12985,11 +12798,12 @@ options:AddTextbox({Name="Cat television toy name",Default="",Placeholder="Telev
 local movement=tab:AddSection({Name="Movement",Position="left"})
 local input=game:GetService("UserInputService")
 motion.speed=12;motion.jumpPower=70;motion.prepareTime=.28
-motion.turnSpeed=3
+motion.turnSpeed=3;motion.jumpDash=20;motion.gaitTempo=1;motion.faceAmount=1;motion.blink=true
 motion.tailSway=26;motion.tailSpeed=.8;motion.sitKey="C"
 local sitControl
 local function scaled(frame,scale)return CFrame.new(frame.Position*scale)*frame.Rotation end
 local function around(point,rotation)return CFrame.new(point)*rotation*CFrame.new(-point)end
+local function ease(t)t=math.clamp(t,0,1);return t*t*t*(t*(t*6-15)+10)end
 local function airState(hum)
     local ok,state=pcall(function()return hum:GetState()end)
     return hum.FloorMaterial==Enum.Material.Air or(ok and(state==Enum.HumanoidStateType.Jumping or state==Enum.HumanoidStateType.Freefall))
@@ -13038,7 +12852,7 @@ function motion:enter(gen)
     self.nativeHeight=self.root.Size.Y*.5+(leg and leg.Size.Y or 2)+(hum.HipHeight or 0)
     self.scale=palletScale or 1
     self.phase="Ground";self.elapsed=0;self.time=0;self.cycle=0;self.sit=0;self.charge=0;self.gait=0;self.sitting=false
-    self.rotation=base.Rotation;self.lastBasis=base;self.tailDirections={};self.tailRights={}
+    self.rotation=base.Rotation;self.lastBasis=base;self.tailDirections={};self.tailRights={};self.feet={};self.airBlend=0;self.reach=0;self.launch=0
     self.debug=ctx:resource(Instance.new("Folder"));self.debug.Name="FunalityCatMotionState";self.debug.Parent=Workspace
     self.ready=true
     ctx:property(hum,"AutoRotate",true);ctx:property(hum,"UseJumpPower",true)
@@ -13098,20 +12912,28 @@ function motion:update(dt)
             self.phase="Airborne";self.elapsed=0
             hum:SetStateEnabled(Enum.HumanoidStateType.Jumping,true)
             hum:ChangeState(Enum.HumanoidStateType.Jumping);hum.Jump=true
+            local direction=Vector3.new(hum.MoveDirection.X,0,hum.MoveDirection.Z)
+            if direction.Magnitude<.1 then direction=self.rotation.LookVector end
+            local velocity=root.AssemblyLinearVelocity
+            local horizontal=direction.Unit*math.max(self.jumpDash,Vector3.new(velocity.X,0,velocity.Z).Magnitude)
+            root.AssemblyLinearVelocity=Vector3.new(horizontal.X,velocity.Y,horizontal.Z)
         end
     elseif self.phase=="Airborne"then
         if self.elapsed>.08 then hum:SetStateEnabled(Enum.HumanoidStateType.Jumping,false);hum.Jump=false end
         if self.elapsed>.18 and not airborne and math.abs(root.AssemblyLinearVelocity.Y)<3 then self.phase="Landing";self.elapsed=0 end
-    elseif self.phase=="Landing"and self.elapsed>.22 then self.phase="Ground";self.elapsed=0 end
+    elseif self.phase=="Landing"and self.elapsed>.38 then self.phase="Ground";self.elapsed=0 end
     local sitTarget=self.sitting and self.phase=="Ground"and 1 or 0
     self.sit+=(sitTarget-self.sit)*(1-math.exp(-9*dt))
     local chargeTarget=self.phase=="Preparing"and math.clamp(self.elapsed/self.prepareTime,0,1)or(self.phase=="Landing"and .3 or 0)
     self.charge+=(chargeTarget-self.charge)*(1-math.exp(-18*dt))
     local velocity=root.AssemblyLinearVelocity
+    self.airBlend+=((self.phase=="Airborne"and 1 or 0)-self.airBlend)*(1-math.exp(-11*dt))
+    self.reach+=(ease((-velocity.Y-2)/26)-self.reach)*(1-math.exp(-7*dt))
+    self.launch+=((self.phase=="Airborne"and self.elapsed<.14 and 1 or 0)-self.launch)*(1-math.exp(-16*dt))
     local speed=math.max(Vector3.new(velocity.X,0,velocity.Z).Magnitude,hum.MoveDirection.Magnitude*self.speed)
     local gaitTarget=self.phase=="Ground"and math.clamp(speed/self.speed,0,1)*(1-self.sit)or 0
     self.gait+=(gaitTarget-self.gait)*(1-math.exp(-8*dt))
-    self.cycle+=dt*math.min(speed/14,2)*math.pi*2
+    self.cycle+=dt*math.min(speed/18,1.5)*self.gaitTempo*math.pi*2
     local look=Vector3.new(root.CFrame.LookVector.X,0,root.CFrame.LookVector.Z)
     local wanted=look.Magnitude>.001 and CFrame.lookAt(Vector3.zero,look.Unit,Vector3.yAxis)or self.rotation
     local angle=math.acos(math.clamp(self.rotation.LookVector:Dot(wanted.LookVector),-1,1))
@@ -13127,32 +12949,38 @@ function motion:update(dt)
     self.lastBasis=basis
     local head=Vector3.new(0,44,-31)
     local headPose=CFrame.new(0,-lower,0)
-    local bodyPose=headPose*around(head,CFrame.Angles(self.sit*.25+self.charge*.12,0,0))
-        *CFrame.new(0,math.sin(self.cycle*2)*self.gait*.25,0)
+    local bodyPose=headPose*around(head,CFrame.Angles(self.sit*.25+self.charge*.12-self.airBlend*.08,0,math.sin(self.cycle)*self.gait*.012))
+        *CFrame.new(math.sin(self.cycle)*self.gait*.25,math.sin(self.cycle*2)*self.gait*.32+math.sin(self.time*2)*.07,0)
     local neckPose=headPose:Lerp(bodyPose,.5)
     local limbs={}
     for _,side in ipairs({-1,1})do for _,front in ipairs({true,false})do
         local x,z=side*10,front and -16 or 15
         local pawZ=front and -20 or 13
         local phase=(self.cycle/(math.pi*2)+(side<0 and .5 or 0)+(front and .25 or 0))%1
-        local stride,lift
-        if phase<.62 then stride=-3.2+6.4*phase/.62;lift=0 else
-            local p=(phase-.62)/.38;local smooth=p*p*(3-2*p)
-            stride=3.2-6.4*smooth;lift=math.sin(p*math.pi)*3.2
+        local stride,lift,swing=0,0,0
+        if phase<.66 then stride=-4.5+9*ease(phase/.66)else
+            local p=(phase-.66)/.34
+            stride=4.5-9*ease(p);lift=math.sin(p*math.pi)^2*2.7;swing=math.sin(p*math.pi)^2
         end
         local foot=Vector3.new(x,3+lift*self.gait,pawZ+stride*self.gait)
         local seated=front and Vector3.new(x,3,pawZ)or Vector3.new(side*8.5,2,2)
         foot=foot:Lerp(seated,self.sit)
-        if self.phase=="Airborne"then
-            local descending=velocity.Y<-2
-            local tuck=front and(descending and 1 or 6)or 7
-            foot+=Vector3.new(0,tuck,front and -2 or -4)
-        end
+        local tucked=front and Vector3.new(x,10,pawZ-5)or Vector3.new(x,11,pawZ-6)
+        local reaching=front and Vector3.new(x,3,pawZ-7)or Vector3.new(x,5,pawZ-1)
+        local flight=tucked:Lerp(reaching,self.reach)
+        if not front then flight=flight:Lerp(Vector3.new(x,1,pawZ+4),self.launch)end
+        foot=foot:Lerp(flight,self.airBlend)
+        local key=(front and "front"or"rear")..side
+        local previous=self.feet[key]or{position=foot,pitch=0}
+        local wantedPitch=swing*self.gait*.2+self.airBlend*((front and .45 or -.25)*(1-self.reach)-self.reach*.12)
+        previous.position=previous.position:Lerp(foot,1-math.exp(-18*dt))
+        previous.pitch+=(wantedPitch-previous.pitch)*(1-math.exp(-14*dt))
+        self.feet[key]=previous;foot=previous.position
         local hip=bodyPose:PointToWorldSpace(Vector3.new(x,25,z))
         local up=(hip-foot).Unit
         local right=Vector3.xAxis-up*up:Dot(Vector3.xAxis);right=right.Unit
         local transform=CFrame.fromMatrix((hip+foot)*.5,right,up,right:Cross(up))*CFrame.new(-x,-13,-z)
-        limbs[(front and "front"or"rear")..side]={transform=transform,foot=foot,hip=hip,paw=CFrame.new(foot-Vector3.new(x,3,pawZ))}
+        limbs[(front and "front"or"rear")..side]={transform=transform,foot=foot,hip=hip,paw=CFrame.new(foot)*CFrame.Angles(previous.pitch,0,0)*CFrame.new(-Vector3.new(x,3,pawZ))}
     end end
     local tailPoints={bodyPose:PointToWorldSpace(Vector3.new(0,28,20))}
     local tailLengths,legLengths={},{}
@@ -13205,7 +13033,29 @@ function motion:update(dt)
             elseif slot.skinFrame then
                 slot.part.CFrame=basis*scaled(bone*slot.skinFrame,self.scale)
             else slot.part.CFrame=basis*scaled((role=="paw"or role=="toe")and limb.paw*slot.localFrame or limb.transform*slot.localFrame,self.scale)end
-        else slot.part.CFrame=basis*scaled((headRoles[role]and headPose or(role=="neck"and neckPose or bodyPose))*slot.localFrame,self.scale)end
+        else
+            local pose=headRoles[role]and headPose or(role=="neck"and neckPose or bodyPose)
+            local expression=CFrame.new()
+            local side=slot.localFrame.X<0 and -1 or 1
+            local amount=self.faceAmount
+            local blinkPhase=self.time%5.2
+            local blink=self.blink and(blinkPhase>4.5 and blinkPhase<4.86)and math.sin((blinkPhase-4.5)/.36*math.pi)^2 or 0
+            if role=="ear"then
+                local twitch=math.sin(self.time*1.35+side*.8)*.055+math.sin(self.time*3.1+side)*.018
+                expression=around(Vector3.new(side*12,49,-30),CFrame.Angles((twitch-self.airBlend*.05)*amount,side*(math.sin(self.time*.8)*.045+self.charge*.07)*amount,side*math.sin(self.time*1.1)*.025*amount))
+            elseif role=="whisker"then
+                expression=around(Vector3.new(side*7,42,-41.7),CFrame.Angles(math.sin(self.time*2.4+side)*.025*amount,side*(math.sin(self.time*1.7)*.035+self.gait*.035+self.charge*.06)*amount,0))
+            elseif role=="eye"then
+                expression=CFrame.new(math.sin(self.time*.75)*.22*amount,-blink*.18*amount,0)
+                    *around(slot.localFrame.Position,CFrame.Angles(0,math.sin(self.time*.75)*.025*amount,0))
+            elseif role=="brow"then
+                expression=CFrame.new(0,(-blink*2.8+math.sin(self.time*1.1+side)*.12)*amount,-blink*.65*amount)
+            elseif role=="muzzle"then
+                local open=(.018+.016*(1+math.sin(self.time*2.2))+self.airBlend*.035)*amount
+                expression=around(Vector3.new(0,43.7,-38),CFrame.Angles(-open,0,0))
+            end
+            slot.part.CFrame=basis*scaled(pose*expression*slot.localFrame,self.scale)
+        end
     end
     local state=self.phase=="Ground"and(self.sit>.8 and"Sitting"or(self.gait>.1 and"Walking"or"Idle"))or self.phase
     self.debug:SetAttribute("State",state);self.debug:SetAttribute("HeadHeight",headHeight)
@@ -13219,6 +13069,10 @@ sitControl=movement:AddToggle({Name="Cat sit",Default=false,Persist=false,Callba
 movement:AddButton({Name="Cat jump",Callback=function()motion:requestJump(true)end})
 sectionSlider(movement,"Cat walk speed",8,25,12,function(v)motion.speed=v end,1)
 sectionSlider(movement,"Cat turn smoothing",.5,8,3,function(v)motion.turnSpeed=v end,1)
+sectionSlider(movement,"Cat gait tempo",.5,1.5,1,function(v)motion.gaitTempo=v end,2)
+sectionSlider(movement,"Cat jump dash",0,35,20,function(v)motion.jumpDash=v end)
+sectionSlider(movement,"Cat facial animation",0,2,1,function(v)motion.faceAmount=v end,1)
+movement:AddToggle({Name="Cat blinking",Default=true,Callback=function(v)motion.blink=v end})
 sectionSlider(movement,"Cat jump power",45,95,70,function(v)motion.jumpPower=v end)
 sectionSlider(movement,"Cat jump preparation",.12,.6,.28,function(v)motion.prepareTime=v end,2)
 sectionSlider(movement,"Cat tail sway",0,50,26,function(v)motion.tailSway=v end,1)
@@ -13421,7 +13275,7 @@ ctx:bindToggle(main,function(gen)
     assert(#layout<=MAX_TOYS and #layout*TOY_POINTS<=HOUSE_POINTS-RESERVED_POINTS,"Cat layout exceeds the 585-point house budget.")
     local tv=televisionName() -- Resolve the actual place identifier before spawning anything.
     for _,other in ipairs(FunControllers)do
-        if other.title=="Centipede"or other.title=="Spider Legs"or other.title=="Cat Mech"or other.title=="Control All"or other.title=="UFO"or other.title=="Mech Suit"then other:stop();other:sync(false)end
+        if other.title=="Centipede"or other.title=="Spider Legs"or other.title=="Control All"or other.title=="UFO"or other.title=="Mech Suit"then other:stop();other:sync(false)end
     end
     if motion.enabled then ctx:ensureHouseBarrier(gen)end
     ctx:ensurePlot(gen)
