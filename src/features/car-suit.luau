@@ -27,41 +27,49 @@ local function layout()
     local function rod(role,center,direction,normal)
         table.insert(result,{role=role,frame=segmentFrame(center-direction.Unit*2,center+direction.Unit*2,normal or Vector3.yAxis)})
     end
-    -- Reference proportions: broad closed body, modest inset tyres and a long cabin roof.
-    for _,x in ipairs({-2,2})do for _,z in ipairs({-1,3})do rod("floor",Vector3.new(x,-1.7,z),Vector3.zAxis)end end
+    -- Landmarks read from the reference: narrow body, short roof/deck,
+    -- long convex nose, and inset wheels under the windscreen/rear quarters.
+    for _,x in ipairs({-1.2,1.2})do for _,z in ipairs({-1,3})do rod("floor",Vector3.new(x,-1.7,z),Vector3.zAxis)end end
     for _,side in ipairs({-1,1})do
-        for _,y in ipairs({-.9,.1,1.1})do for _,z in ipairs({-1,1})do
-            rod("side",Vector3.new(side*5,y,z),Vector3.zAxis,Vector3.xAxis*side)
+        for _,y in ipairs({-1.1,-.1,.9,1.5})do rod("side",Vector3.new(side*3.3,y,-.2),Vector3.zAxis,Vector3.xAxis*side)end
+        rod("window sill",Vector3.new(side*3.3,2,0),Vector3.zAxis,Vector3.xAxis*side)
+        for _,z in ipairs({-4.2,3.8})do rod("fender",Vector3.new(side*3.3,1.2,z),Vector3.zAxis,Vector3.xAxis*side)end
+        rod("quarter panel",Vector3.new(side*3.3,.5,6),Vector3.yAxis,Vector3.xAxis*side)
+        for _,y in ipairs({-1.1,0})do rod("nose skirt",Vector3.new(side*3.2,y,-7.7),Vector3.zAxis,Vector3.xAxis*side)end
+        -- Two tangent panels per layer close the curved shoulders, not upright posts.
+        for _,t in ipairs({.3,.95})do for layer=0,1 do
+            local center=Vector3.new(side*3.2,-1.1+3.1*math.cos(t)-layer,-5.6-4.6*math.sin(t))
+            local tangent=Vector3.new(0,-3.1*math.sin(t),-4.6*math.cos(t))
+            rod("nose shoulder",center,tangent,Vector3.xAxis*side)
         end end
-        rod("window sill",Vector3.new(side*5,2.1,1),Vector3.zAxis,Vector3.xAxis*side)
-        for _,z in ipairs({-5,5.5})do rod("fender",Vector3.new(side*5,.85,z),Vector3.zAxis,Vector3.xAxis*side)end
-        rod("quarter panel",Vector3.new(side*4.6,.35,-6.95),Vector3.new(0,.5,.866),Vector3.xAxis*side)
-        rod("quarter panel",Vector3.new(side*5,0,7.8),Vector3.yAxis,Vector3.xAxis*side)
     end
-    for row=0,5 do
-        local z=-8+row*.9
-        local normal=Vector3.new(0,1,-.4222)
-        for _,column in ipairs({-1,0,1})do
-            rod("hood",Vector3.new(column*(2.4+row*.12),.3+row*.38,z),Vector3.xAxis,normal)
-        end
+    -- Successive outward normals form a convex quarter-ellipse in side view.
+    -- This replaces the old constant-slope slab and stacked bumper steps.
+    for band=0,7 do
+        local t=band*.2
+        local normal=Vector3.new(0,math.cos(t)/3.1,-math.sin(t)/4.6).Unit
+        rod("rounded nose",Vector3.new(0,-1.1+3.1*math.cos(t),-5.6-4.6*math.sin(t)),Vector3.xAxis,normal)
     end
-    for _,x in ipairs({-3,0,3})do
-        for _,z in ipairs({5,6,7})do rod("trunk",Vector3.new(x,1.8,z),Vector3.xAxis)end
-        for row=0,1 do
-            rod("nose",Vector3.new(x*.8,-1.25+row*.85,-8.6+row*.2),Vector3.xAxis,Vector3.new(0,-.25,-1))
-            rod("rear",Vector3.new(x,-.7+row,8),Vector3.xAxis,Vector3.zAxis)
-        end
-        for z=-1,4,1 do rod("roof",Vector3.new(x,4.8,z),Vector3.xAxis,Vector3.yAxis)end
-    end
+    for _,side in ipairs({-1,1})do for _,t in ipairs({.3,.95})do
+        local tangent=Vector3.new(0,-3.1*math.sin(t),-4.6*math.cos(t))
+        local outward=Vector3.new(side*.55,math.cos(t)*.83/3.1,-math.sin(t)*.83/4.6)
+        rod("nose crown",Vector3.new(side*2.4,-1.5+3.1*math.cos(t),-5.6-4.6*math.sin(t)),tangent,outward)
+    end end
+    for x=-2.5,2.5,1 do rod("nose floor",Vector3.new(x,-1.6,-7.7),Vector3.zAxis,-Vector3.yAxis)end
+    for x=-2.5,2.5,1 do rod("hood",Vector3.new(x,1.85,-3.7),Vector3.zAxis,Vector3.yAxis)end
     for _,side in ipairs({-1,1})do
+        rod("chin",Vector3.new(side*1.2,-1.7,-10.05),Vector3.xAxis,Vector3.new(0,-.45,-1))
+        for _,z in ipairs({4,5,6})do rod("trunk",Vector3.new(side*1.2,1.8,z),Vector3.xAxis)end
+        for _,y in ipairs({-.7,.3})do rod("rear",Vector3.new(side*1.2,y,6.6),Vector3.xAxis,Vector3.zAxis)end
+        for z=-.3,2.7,1 do rod("roof",Vector3.new(side*1.2,4.4,z),Vector3.xAxis,Vector3.yAxis)end
         for _,front in ipairs({true,false})do
-            local top=Vector3.new(side*4.65,4.8,front and -1.5 or 4.5)
-            local down=Vector3.new(side*.06,front and -.8 or -.92,front and -.6 or .392).Unit
+            local top=Vector3.new(side*2.8,4.4,front and -.8 or 3.2)
+            local down=Vector3.new(side*.12,front and -.77 or -.94,front and -.627 or .32).Unit
             rod(front and "A pillar"or"C pillar",top+down*2,down,Vector3.new(side*.65,.35,front and -.6 or .6))
         end
         for _,front in ipairs({true,false})do for spoke=0,5 do
             local angle=spoke*math.pi/6
-            local center=Vector3.new(side*4.8,-.69,front and -5 or 5.5)
+            local center=Vector3.new(side*3.1,-.69,front and -4.2 or 3.8)
             local direction=Vector3.new(0,math.cos(angle),math.sin(angle))
             table.insert(result,{role="wheel",side=side,front=front,spoke=angle,
                 frame=segmentFrame(center-direction*2,center+direction*2,Vector3.xAxis*side)})
@@ -70,7 +78,7 @@ local function layout()
     return result
 end
 local shape=layout()
-assert(#shape==111,"Unexpected Car Suit hull budget.")
+assert(#shape==104,"Unexpected Car Suit hull budget.")
 local function owned(part)
     local fn=RuntimeEnvironment.isnetworkowner
     if type(fn)=="function"then local ok,v=pcall(fn,part);if ok then return v end end
@@ -198,7 +206,7 @@ local function update(dt)
     steering+=(math.clamp(steer,-1,1)*.35-steering)*(1-math.exp(-9*dt))
     for _,slot in ipairs(slots)do
         if slot.role=="wheel"then
-            local center=Vector3.new(slot.side*4.8*unit,groundY+wheelRadius,slot.front and -5*unit or 5.5*unit)
+            local center=Vector3.new(slot.side*3.1*unit,groundY+wheelRadius,slot.front and -4.2*unit or 3.8*unit)
             local rotation=CFrame.Angles(0,slot.front and steering or 0,0)*CFrame.Angles(wheelPhase,0,0)
             local direction=rotation:VectorToWorldSpace(Vector3.new(0,math.cos(slot.spoke),math.sin(slot.spoke)))
             local up=rotation:VectorToWorldSpace(Vector3.xAxis*slot.side)
@@ -227,7 +235,7 @@ ctx:bindToggle(main,function(gen)
     local folder=Workspace.PlotItems:FindFirstChild(ctx.plot.Name)
     local used=15
     for _,toy in ipairs(folder:GetChildren())do if toy:IsA("Model")or toy:IsA("BasePart")then used+=toy.Name=="TractorGreen"and 10 or 5 end end
-    assert(used+10+#shape*5<=600,"Car Suit needs 565 house points plus existing toys/reserve. Clear house toys, then Retry.")
+    assert(used+10+#shape*5<=600,"Car Suit needs 530 house points plus existing toys/reserve. Clear house toys, then Retry.")
     local root=characterRoot();assert(root,"Character is unavailable.")
     buildHome=root.CFrame;buildCharacter=LocalPlayer.Character
     tractor=ctx:takeToy("TractorGreen",gen,true,root.CFrame*CFrame.new(0,3,-8))
@@ -276,7 +284,7 @@ main:AddButton({Name="Exit Car Suit",Callback=function()
 end})
 options:AddToggle({Name="Car auto board",Default=true,Callback=function(v)autoBoard=v end})
 sectionSlider(options,"Car tractor speed",5,70,30,function(v)nativeSpeed=v;if ctx.ready and seat then ctx:property(seat,"MaxSpeed",v)end end)
-main:AddParagraph({Name="Car body",Content="Reference-inspired TetracubeI car: 87 body rods, 24 wheel rods and a native tractor (565 points total). Builds in a house; measured toy size sets the body spacing. Broad closed body and cabin match the reference proportions. Sculpted block faces point outward; the wheels sit inside the fenders. Four 6-rod wheels roll with actual forward/reverse travel; the front pair steer. The tractor keeps its wheels, suspension, collisions and normal driving. Close the menu to drive. Exit leaves the body on the tractor; Stop removes this build."})
+main:AddParagraph({Name="Car body",Content="Reference-inspired TetracubeI car: 80 body rods, 24 wheel rods and a native tractor (530 points total). Builds in a house; measured toy size sets the body spacing. Narrow body, short roof and a convex rounded nose follow the supplied reference. Sculpted block faces point outward; the wheels sit inside the fenders. Four 6-rod wheels roll with actual forward/reverse travel; the front pair steer. The tractor keeps its wheels, suspension, collisions and normal driving. Close the menu to drive. Exit leaves the body on the tractor; Stop removes this build."})
 end
 initializeCarSuit()
 end
