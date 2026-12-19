@@ -521,7 +521,7 @@ function Rig:followSlots(slots,dt)
             local maxLinear=self.followMaxLinearVelocity or 200
             if linear.Magnitude>maxLinear then linear=linear.Unit*maxLinear end
             local axis,angle=(goal.Rotation*previous.Rotation:Inverse()):ToAxisAngle()
-            angular=axis*math.min(angle/dt,40)
+            angular=axis*math.min(angle/dt,self.followMaxAngularVelocity or 40)
         end
         part.AssemblyLinearVelocity=linear;part.AssemblyAngularVelocity=angular
         slot.lastGoal=goal

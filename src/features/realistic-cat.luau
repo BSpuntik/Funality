@@ -5,6 +5,7 @@ local main=tab:AddSection({Name="Realistic Cat",Position="left"})
 local options=tab:AddSection({Name="Materials",Position="right"})
 local ctx=Rig.new("Realistic Cat",main);ctx.followOwnedSlots=true;ctx.needsPlot=true
 ctx.keepPositionConstraints=true
+ctx.followMaxLinearVelocity=60;ctx.followMaxAngularVelocity=4
 local slots={}
 local holding={slots={},tokens=0,cursor=1,poses=setmetatable({},{__mode="k"}),byToy=setmetatable({},{__mode="k"})}
 local televisionOverride=""
@@ -204,7 +205,7 @@ local function holdResource(slot,class,parent)
     object.Parent=parent
     return object
 end
-local function bindHolds(slot,gen)
+local function bindHolds(slot,gen,recovering)
     local pose=holding.poses[slot.toy]
     assert(pose,"Cat toy pose was not captured.")
     pose.dirty=false;pose.binding=true
@@ -221,7 +222,7 @@ local function bindHolds(slot,gen)
         if assembly==primary then
             hold={part=slot.part,controlled=slot.controlled,attachment=slot.attachment,target=slot.target,position=slot.position,orientation=slot.orientation}
         else
-            ctx:claim(assembly,gen)
+            if not recovering then ctx:claim(assembly,gen)end
             local att=holdResource(slot,"Attachment",assembly)
             local target=holdResource(slot,"Attachment",slot.part)
             target.CFrame=slot.target.CFrame*slot.attachment.CFrame:Inverse()*(pose.offsets[assembly]or pose.origin:ToObjectSpace(assembly.CFrame))
@@ -258,32 +259,76 @@ end
 ctx.attach=function(self,slot,name,gen,...)
     releaseHolds(slot)
     attach(self,slot,name,gen,...)
+    slot.alignmentFrame=slot.attachment.CFrame
     slot.position.Enabled=true;slot.position.RigidityEnabled=true;slot.orientation.Enabled=true
     local goal=slot.part.CFrame*slot.target.CFrame*slot.attachment.CFrame:Inverse()
     slot.controlled.CFrame=goal;slot.controlled.AssemblyLinearVelocity=Vector3.zero;slot.controlled.AssemblyAngularVelocity=Vector3.zero
     bindHolds(slot,gen)
     self:followSlots(holding.slots,0)
 end
+-- Recover surviving toys in place. Losing physics control must never delete a panel.
+function ctx:repairSlot(slot)
+    if self.repairing or slot.building or os.clock()<(slot.nextRepair or 0)then return end
+    local gen=self.generation
+    self.repairing=true
+    task.spawn(function()
+        local ok,err=pcall(function()
+            self:check(gen)
+            if slot.toy and slot.toy.Parent and slot.controlled and slot.controlled.Parent then
+                releaseHolds(slot)
+                for _,object in ipairs({slot.position,slot.orientation,slot.attachment})do
+                    object:Destroy()
+                    local index=table.find(self.resources,object);if index then table.remove(self.resources,index)end
+                end
+                local target=slot.part:FindFirstChild("Attachment")
+                if not target then target=self:resource(Instance.new("Attachment",slot.part));target.Name="Attachment"end
+                local att=self:resource(Instance.new("Attachment",slot.controlled));att.Name="AirflowFunToyAttachment";att.CFrame=slot.alignmentFrame
+                local ap=self:resource(Instance.new("AlignPosition",slot.controlled));ap.Name="AirflowFunPosition"
+                ap.Mode=Enum.PositionAlignmentMode.TwoAttachment;ap.Attachment0=att;ap.Attachment1=target
+                ap.MaxForce=4000000;ap.MaxVelocity=60;ap.Responsiveness=200;ap.ApplyAtCenterOfMass=true
+                local ao=self:resource(Instance.new("AlignOrientation",slot.controlled));ao.Name="AirflowFunOrientation"
+                ao.Mode=Enum.OrientationAlignmentMode.TwoAttachment;ao.Attachment0=att;ao.Attachment1=target;ao.MaxTorque=4000000;ao.Responsiveness=200
+                slot.target=target;slot.attachment=att;slot.position=ap;slot.orientation=ao
+                bindHolds(slot,gen,true)
+            else
+                -- A server-deleted toy is the only case that needs a replacement spawn.
+                releaseHolds(slot)
+                local name,align=slot.name,slot.align
+                self:retireSlot(slot)
+                self:attach(slot,name,gen,align,true)
+            end
+        end)
+        if self.generation~=gen then return end
+        self.repairing=false
+        slot.nextRepair=ok and 0 or os.clock()+15
+        if ok then self:statusText("active")else self:statusText("replacement unavailable; retrying in 15s")end
+    end)
+end
 local function keepFrozen(dt)
     motion:update(dt)
     for toy,slot in pairs(holding.byToy)do
         local pose=holding.poses[toy]
-        if pose and pose.dirty and not pose.binding then
+        if pose and pose.dirty and not pose.binding and os.clock()>=(pose.retryAt or 0)then
             pose.binding=true
             local gen=ctx.generation
             task.spawn(function()
-                local ok,err=pcall(function()ctx:check(gen);bindHolds(slot,gen)end)
-                if not ok and ctx:active(gen)then ctx:fail(err,gen)end
+                local ok,err=pcall(function()ctx:check(gen);bindHolds(slot,gen,true)end)
+                if not ok and ctx:active(gen)then pose.binding=false;pose.dirty=true;pose.retryAt=os.clock()+2;ctx:statusText("recovering a late toy assembly")end
             end)
         end
     end
+    local repairs={}
+    for _,slot in ipairs(slots)do
+        if not slot.building and(not slot.toy or not slot.toy.Parent or not slot.controlled or not slot.controlled.Parent)then repairs[slot]=true end
+    end
     for _,hold in ipairs(holding.slots)do
         if not hold.assembly.Parent or not hold.controlled.Parent or not hold.part.Parent or not hold.attachment.Parent or not hold.target.Parent or not hold.gravity.Parent or not hold.position.Parent or not hold.orientation.Parent then
-            ctx:repairSlot(hold.ownerSlot)
+            repairs[hold.ownerSlot]=true
         else
             hold.gravity.Force=Vector3.new(0,hold.assembly.AssemblyMass*Workspace.Gravity,0)
             if not ctx:ownsPhysics(hold.controlled)then hold.lostTime=(hold.lostTime or 0)+dt else hold.lostTime=0 end
-            if(hold.lostTime or 0)>=4 then ctx:repairSlot(hold.ownerSlot)end
+            -- Ownership can be temporarily held by the server or another player.
+            -- Keep the toy and continue bounded, fair recovery instead of respawning it.
         end
     end
     -- Refresh real physics control, including stale PartOwner labels, at a bounded rate.
@@ -291,7 +336,7 @@ local function keepFrozen(dt)
     while holding.tokens>=1 and #holding.slots>0 do
         local selected
         for _,hold in ipairs(holding.slots)do
-            if hold.controlled.Parent and not ctx:ownsPhysics(hold.controlled)and os.clock()-(hold.lastRequest or -10)>=.3 then selected=hold;break end
+            if hold.controlled.Parent and not ctx:ownsPhysics(hold.controlled)and os.clock()-(hold.lastRequest or -10)>=.3 and(not selected or(hold.lastRequest or -10)<(selected.lastRequest or -10))then selected=hold end
         end
         if not selected then
             holding.cursor=(holding.cursor-1)%#holding.slots+1
@@ -301,6 +346,7 @@ local function keepFrozen(dt)
         holding.tokens-=1
     end
     ctx:followSlots(holding.slots,dt)
+    for slot in pairs(repairs)do ctx:repairSlot(slot)end
 end
 local takeToy=ctx.takeToy
 ctx.takeToy=function(self,name,gen,...)

@@ -1,6 +1,7 @@
 local movement=tab:AddSection({Name="Movement",Position="left"})
 local input=game:GetService("UserInputService")
 motion.speed=12;motion.jumpPower=70;motion.prepareTime=.28
+motion.turnSpeed=3
 motion.tailSway=26;motion.tailSpeed=.8;motion.sitKey="C"
 local sitControl
 local function scaled(frame,scale)return CFrame.new(frame.Position*scale)*frame.Rotation end
@@ -127,7 +128,12 @@ function motion:update(dt)
     local gaitTarget=self.phase=="Ground"and math.clamp(speed/self.speed,0,1)*(1-self.sit)or 0
     self.gait+=(gaitTarget-self.gait)*(1-math.exp(-8*dt))
     self.cycle+=dt*math.min(speed/14,2)*math.pi*2
-    self.rotation=self.rotation:Lerp(root.CFrame.Rotation,1-math.exp(-9*dt))
+    local look=Vector3.new(root.CFrame.LookVector.X,0,root.CFrame.LookVector.Z)
+    local wanted=look.Magnitude>.001 and CFrame.lookAt(Vector3.zero,look.Unit,Vector3.yAxis)or self.rotation
+    local angle=math.acos(math.clamp(self.rotation.LookVector:Dot(wanted.LookVector),-1,1))
+    local alpha=1-math.exp(-self.turnSpeed*dt)
+    if angle>.0001 then alpha=math.min(alpha,math.rad(45+self.turnSpeed*30)*dt/angle)end
+    self.rotation=self.rotation:Lerp(wanted,alpha)
     local lower=8*self.sit+7*self.charge
     local headHeight=(44-lower)*self.scale
     ctx:property(hum,"HipHeight",self.original.HipHeight.value+headHeight-self.nativeHeight)
@@ -228,6 +234,7 @@ end})
 sitControl=movement:AddToggle({Name="Cat sit",Default=false,Persist=false,Callback=function(v)motion.sitting=v end})
 movement:AddButton({Name="Cat jump",Callback=function()motion:requestJump(true)end})
 sectionSlider(movement,"Cat walk speed",8,25,12,function(v)motion.speed=v end,1)
+sectionSlider(movement,"Cat turn smoothing",.5,8,3,function(v)motion.turnSpeed=v end,1)
 sectionSlider(movement,"Cat jump power",45,95,70,function(v)motion.jumpPower=v end)
 sectionSlider(movement,"Cat jump preparation",.12,.6,.28,function(v)motion.prepareTime=v end,2)
 sectionSlider(movement,"Cat tail sway",0,50,26,function(v)motion.tailSway=v end,1)

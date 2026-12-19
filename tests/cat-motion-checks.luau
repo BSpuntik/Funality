@@ -133,9 +133,50 @@ hum.FloorMaterial=Enum.Material.Concrete;state=Enum.HumanoidStateType.Running;ro
 for i=1,24 do nativeStep()end
 fireFrame(.05);headAtPlayer()
 assert(debug:GetAttribute("State")=="Idle"and hum.WalkSpeed>11,"Landing did not restore calm standing movement")
+-- Server ownership loss is recoverable and must not trigger house trips or replacement spawns.
+local originalOwns=cat.ownsPhysics
+local lost,requests={},{}
+for i=1,40 do local part=toyRoot(cat.toys[i].toy);lost[part]=true;requests[part]=part.OwnerRequests or 0 end
+cat.ownsPhysics=function(self,part)if lost[part]then return false end;return originalOwns(self,part)end
+local beforeRecovery=root.CFrame
+local beforeSpawns=spawnCalls
+for i=1,130 do fireFrame(.05);pump(1)end
+assert(cat.enabled and spawnCalls==beforeSpawns and #cat.toys==115,"Sustained ownership loss destroyed and respawned Cat panels")
+assert((root.Position-beforeRecovery.Position).Magnitude<.001,"Ownership recovery teleported the player into the house")
+for part,count in pairs(requests)do assert(part.Parent and(part.OwnerRequests or 0)>count,"Recovery starved a lost assembly")end
+cat.ownsPhysics=originalOwns
+fireFrame(.05)
+local capToy,capPosition
+for _,entry in ipairs(cat.toys)do
+    local ap=entry.toy:FindFirstChild("AirflowFunPosition",true)
+    if ap and ap.Attachment1.Parent.Name=="FunalityRealisticCat head cap"then capToy=entry.toy;capPosition=ap;break end
+end
+assert(capToy,"Head cap fixture missing")
+capPosition:Destroy();fireFrame(.05);pump(60);fireFrame(.05)
+assert(cat.enabled and capToy.Parent and capToy:FindFirstChild("AirflowFunPosition",true) and spawnCalls==beforeSpawns,"Broken head constraint replaced the surviving pallet")
+assert((root.Position-beforeRecovery.Position).Magnitude<.001,"Repairing a head constraint moved the avatar")
+-- A sudden avatar turn is limited and smoothed while the player remains inside the head.
+local heading=parts("head")[1].CFrame.UpVector
+local rootBeforeTurn=root.CFrame
+root.CFrame=root.CFrame*CFrame.Angles(0,math.pi,0)
+fireFrame(.05);headAtPlayer()
+local turned=parts("head")[1].CFrame.UpVector
+local angle=math.acos(math.clamp(heading:Dot(turned),-1,1))
+assert(angle>.01 and angle<=math.rad(135)*.05+.001,"Cat snapped through a sudden 180 degree turn")
+for i=1,40 do fireFrame(.05);headAtPlayer()end
+root.CFrame=rootBeforeTurn
+for i=1,40 do fireFrame(.05)end
 local removed=cat.toys[1].toy
 local beforeRepair=root.CFrame
-removed:Destroy();fireFrame(.1);pump(500);fireFrame(.05)
+spawnFault="throw"
+removed:Destroy();fireFrame(.1);pump(30);fireFrame(.05)
+assert(cat.enabled and not cat.repairing and(root.Position-beforeRepair.Position).Magnitude<.01,"Replacement failure stopped or teleported the entire Cat")
+local rejectedCount=spawnCalls
+spawnFault=nil
+for i=1,200 do fireFrame(.05);pump(1)end
+assert(spawnCalls==rejectedCount,"Rejected replacement ignored the retry cooldown")
+pump(120);fireFrame(.05);pump(500);fireFrame(.05)
+assert(#cat.toys==115,"Cat did not retry its missing panel after a spawn rejection")
 assert(cat.enabled and(root.Position-beforeRepair.Position).Magnitude<.01,"Moving Cat repair teleported the player away from its head")
 headAtPlayer()
 disable("Realistic Cat")
@@ -162,5 +203,5 @@ end
 hum.GetState=saved.getState;hum.ChangeState=saved.changeState;hum.GetStateEnabled=saved.getEnabled;hum.SetStateEnabled=saved.setEnabled
 hum.JumpPower=saved.power;hum.UseJumpPower=saved.usePower;hum.FloorMaterial=saved.floor
 controls["Cat movement enabled"]:SetValue(false)
-print("PASS: Cat player-in-head controller, separated ears, four ladder legs, long raised/sitting tail, calm walk, prepared native jump, landing, repair and movement restoration.")
+print("PASS: Cat player-in-head controller, separated ears, four ladder legs, long raised/sitting tail, calm walk, prepared native jump, landing, in-place head repair, sustained ownership recovery, rejected-spawn retry, smooth turning and movement restoration.")
 end
