@@ -12821,6 +12821,7 @@ local slots={}
 local holding={slots={},tokens=0,cursor=1,poses=setmetatable({},{__mode="k"}),byToy=setmetatable({},{__mode="k"})}
 local televisionOverride=""
 local base
+local palletScale
 local function face(position,normal,tangent)
     normal=normal.Unit
     tangent=tangent-normal*tangent:Dot(normal)
@@ -12845,68 +12846,71 @@ local function shape()
             end
         end
     end
-    -- Reuse broad panels for the silhouette; hard budget: 115 toys at five points.
-    for _,z in ipairs({-18,-6,6,18})do
-        local factor=math.sqrt(1-(z/28)^2)
+    -- Dense pallet shell with overlapping longitudinal rows and closed end caps.
+    for row,z in ipairs({-16,-8,0,8,16})do
+        local factor=math.sqrt(1-(z/25)^2)
         for i=0,7 do
             local angle=i*math.pi/4
-            local position=Vector3.new(14*factor*math.cos(angle),27+11*factor*math.sin(angle),z)
-            local normal=Vector3.new(position.X/196,(position.Y-27)/121,z/784)
-            panel("ribcage","tv",position,normal,Vector3.zAxis)
+            local position=Vector3.new(13*factor*math.cos(angle),27+9.5*factor*math.sin(angle),z)
+            local normal=Vector3.new(position.X/169,(position.Y-27)/90.25,z/625)
+            panel("ribcage","pallet",position,normal,Vector3.zAxis)
+            if row%2==0 then parts[#parts].frame*=CFrame.Angles(0,math.pi*.5,0)end
         end
     end
-    for _,z in ipairs({-9,9})do
-        panel("belly","pallet",Vector3.new(0,16,z),-Vector3.yAxis)
-        panel("spine","pallet",Vector3.new(0,38,z),Vector3.yAxis)
-    end
     for _,side in ipairs({-1,1})do
-        for _,z in ipairs({12,21})do panel("haunch","tv",Vector3.new(side*14,25,z),Vector3.new(side,.12,.1),Vector3.yAxis)end
-        for _,z in ipairs({-21,-12})do panel("shoulder","tv",Vector3.new(side*12,27,z),Vector3.new(side,.1,-.12),Vector3.yAxis)end
+        for _,x in ipairs({-4.5,4.5})do
+            for _,y in ipairs({-3.5,3.5})do panel("body end","pallet",Vector3.new(x,27+y,side*19.5),Vector3.new(0,0,side),Vector3.xAxis)end
+        end
     end
-    ellipsoid("neck","pallet",Vector3.new(0,35,-22),Vector3.new(10,9,9),{0},4)
-    ellipsoid("head","tv",Vector3.new(0,44,-34),Vector3.new(11,10,10),{-.45,.45},6)
-    panel("crown","tv",Vector3.new(0,54,-34),Vector3.yAxis)
-    panel("jaw","pallet",Vector3.new(0,36,-40),-Vector3.yAxis)
+    panel("body core","pallet",Vector3.new(0,27,0),Vector3.yAxis)
+    for _,side in ipairs({-1,1})do
+        for _,z in ipairs({11,18})do panel("haunch","pallet",Vector3.new(side*12.5,25,z),Vector3.new(side,.12,.1),Vector3.yAxis)end
+        panel("neck","pallet",Vector3.new(side*6.5,35,-22),Vector3.new(side,.25,-.1),Vector3.yAxis)
+    end
+    ellipsoid("head","pallet",Vector3.new(0,44,-31),Vector3.new(10,6,9),{0},8)
+    for _,side in ipairs({-1,1})do
+        for _,x in ipairs({-4.5,4.5})do
+            for _,z in ipairs({-4,4})do panel("head cap","pallet",Vector3.new(x,44+side*5.2,-31+z),Vector3.new(0,side,0),Vector3.xAxis)end
+        end
+    end
     for _,side in ipairs({-1,1})do
         for _,front in ipairs({true,false})do
-            local x,z=side*10,front and -18 or 17
+            local x,z=side*10,front and -16 or 15
             for i=0,2 do
                 local angle=i*math.pi*2/3
                 panel(front and "foreleg"or"hindleg","tv",Vector3.new(x+3.5*math.cos(angle),13,z+3.5*math.sin(angle)),Vector3.new(math.cos(angle),0,math.sin(angle)),Vector3.new(0,1,.25))
             end
-            local pawZ=front and -22 or 15
+            local pawZ=front and -20 or 13
             panel("paw","pallet",Vector3.new(x,3,pawZ),Vector3.yAxis)
             panel("toe","tv",Vector3.new(x,4.2,pawZ-3),Vector3.new(0,.95,-.2),Vector3.xAxis)
         end
-        panel("muzzle","pallet",Vector3.new(side*4.5,40,-45),Vector3.new(side*.2,.2,-1),Vector3.xAxis)
-        panel("eye surround","pallet",Vector3.new(side*6,48,-43.5),Vector3.new(side*.2,.1,-1),Vector3.xAxis)
-        local eye=face(Vector3.new(side*6,48,-44.5),Vector3.new(side*.2,.1,-1),Vector3.xAxis)*CFrame.Angles(0,0,math.rad(side*78))
+        panel("muzzle","pallet",Vector3.new(side*4,41,-42),Vector3.new(side*.2,.2,-1),Vector3.xAxis)
+        local eye=face(Vector3.new(side*6,47,-41.3),Vector3.new(side*.2,.1,-1),Vector3.xAxis)*CFrame.Angles(0,0,math.rad(side*78))
         table.insert(parts,{role="eye",material="tv",frame=eye})
-        panel("brow","tv",Vector3.new(side*6.5,52,-40),Vector3.new(side*.2,.6,-1),Vector3.xAxis)
+        panel("brow","tv",Vector3.new(side*6.5,49,-38),Vector3.new(side*.2,.6,-1),Vector3.xAxis)
         for _,edge in ipairs({-1,1})do
-            local ear=face(Vector3.new(side*9+edge*1.5,58,-33),Vector3.new(0,0,-1),Vector3.xAxis)*CFrame.Angles(0,math.rad(edge*36),0)
-            table.insert(parts,{role="ear",material="tv",frame=ear})
-            if edge==1 then table.insert(parts,{role="ear inner",material="pallet",frame=ear*CFrame.new(0,.8,-1)})end
+            local ear=face(Vector3.new(side*8.5+edge*1.5,54.5,-30),Vector3.new(0,0,-1),Vector3.xAxis)*CFrame.Angles(0,math.rad(edge*36),0)
+            table.insert(parts,{role="ear",material="pallet",frame=ear})
         end
         for _,whisker in ipairs({-1,1})do
-            local from=Vector3.new(side*7,41,-48)
-            local tip=Vector3.new(side*28,41+whisker*3,-50)
+            local from=Vector3.new(side*7,42,-43)
+            local tip=Vector3.new(side*28,42+whisker*3,-45)
             table.insert(parts,{role="whisker",material="ladder",frame=segmentFrame(from,tip,Vector3.yAxis)})
         end
     end
-    panel("nose","tv",Vector3.new(0,42,-51),Vector3.new(0,-.3,-1),Vector3.xAxis)
-    local tail={Vector3.new(0,28,24),Vector3.new(2,31,35),Vector3.new(6,39,44),Vector3.new(8,50,48)}
-    for i=1,3 do
+    panel("nose","tv",Vector3.new(0,43,-46),Vector3.new(0,-.3,-1),Vector3.xAxis)
+    local tail={Vector3.new(0,28,20),Vector3.new(1.5,31,29.5),Vector3.new(5,38,36.5)}
+    for i=1,2 do
         local from,to=tail[i],tail[i+1]
         local axis=(to-from).Unit
         local right=axis:Cross(Vector3.yAxis).Unit
         local up=right:Cross(axis).Unit
-        if i<=2 then table.insert(parts,{role="tail core",material="ladder",frame=segmentFrame(from,tail[i+2],up)})end
         for j=0,3 do
             local angle=j*math.pi*.5
             local normal=right*math.cos(angle)+up*math.sin(angle)
-            panel("tail coat","tv",(from+to)*.5+normal*(4-(i-1)),normal,axis)
+            panel("tail coat","pallet",(from+to)*.5+normal*(3-(i-1)*.5),normal,axis)
         end
+        if i==2 then panel("tail tip","pallet",to,axis,right)end
     end
     return parts
 end
@@ -12971,7 +12975,7 @@ function ctx:claim(part,gen)
 end
 local counts={pallet=0,ladder=0,tv=0}
 for _,item in ipairs(layout)do counts[item.material]+=1 end
-main:AddParagraph({Name="Static sculpture",Content=string.format("Large static cat: %d televisions, %d pallets, %d ladders. Total %d toys x 5 = %d house points; 15 reserved, 10 spare in a 600-point house. Existing house toys are checked before spawning. Rounded torso, four paws, muzzle, eyes, pointed ears, whiskers and curved tail. No animations; stays at its build location.",counts.tv,counts.pallet,counts.ladder,#layout,#layout*TOY_POINTS)})
+main:AddParagraph({Name="Static sculpture",Content=string.format("Static cat: %d pallets form a dense body, closed head, ears and tail; %d televisions detail the legs, paws and face; %d ladders form whiskers. Total %d toys, %d points; 15 reserved and 10 spare in a 600-point house. Panel spacing fits the measured pallet size. No animations; stays at its build location.",counts.pallet,counts.tv,counts.ladder,#layout,#layout*TOY_POINTS)})
 options:AddTextbox({Name="Cat television toy name",Default="",Placeholder="TelevisionFlatscreen (default)",Finished=true,Callback=function(v)televisionOverride=tostring(v):match("^%s*(.-)%s*$")end})
 ctx.prepareToy=function(toy)
     local pivot=ctx:resolveToyRoot(toy)
@@ -13048,6 +13052,16 @@ local function bindHolds(slot,gen)
     pose.binding=false
 end
 local attach=ctx.attach
+local function alignCatPanel(slot,toy,part,attachment)
+    alignToyPanel(slot,toy,part,attachment)
+    if slot.material=="pallet"and not palletScale then
+        local _,size=toy:GetBoundingBox()
+        local axes={size.X,size.Y,size.Z};table.sort(axes)
+        assert(axes[2]>.1,"Pallet dimensions are unavailable.")
+        palletScale=axes[2]/11.35
+        for _,piece in ipairs(slots)do piece.part.CFrame=base*CFrame.new(piece.localFrame.Position*palletScale)*piece.localFrame.Rotation end
+    end
+end
 ctx.attach=function(self,slot,name,gen,...)
     releaseHolds(slot)
     attach(self,slot,name,gen,...)
@@ -13105,7 +13119,7 @@ ctx.takeToy=function(self,name,gen,...)
     if not ok then error(toy,0)end
     return toy,part
 end
-ctx.onStop=function()table.clear(slots);table.clear(holding.slots);table.clear(holding.poses);table.clear(holding.byToy);holding.tokens=0;holding.cursor=1;base=nil;ctx.ready=false end
+ctx.onStop=function()table.clear(slots);table.clear(holding.slots);table.clear(holding.poses);table.clear(holding.byToy);holding.tokens=0;holding.cursor=1;base=nil;palletScale=nil;ctx.ready=false end
 ctx:bindToggle(main,function(gen)
     assert(#layout<=MAX_TOYS and #layout*TOY_POINTS<=HOUSE_POINTS-RESERVED_POINTS,"Cat layout exceeds the 585-point house budget.")
     local tv=televisionName() -- Resolve the actual place identifier before spawning anything.
@@ -13124,13 +13138,13 @@ ctx:bindToggle(main,function(gen)
     local _,yaw=root.CFrame:ToEulerAnglesYXZ()
     base=CFrame.new(root.Position.X,ground,root.Position.Z)*CFrame.Angles(0,yaw,0)
     for _,item in ipairs(layout)do
-        local slot={role=item.role,name=item.material=="tv"and tv or(item.material=="pallet"and"PalletLightBrown"or"LadderLightBrown"),part=newRigTarget(ctx,"FunalityRealisticCat "..item.role),building=true}
+        local slot={role=item.role,material=item.material,localFrame=item.frame,name=item.material=="tv"and tv or(item.material=="pallet"and"PalletLightBrown"or"LadderLightBrown"),part=newRigTarget(ctx,"FunalityRealisticCat "..item.role),building=true}
         slot.part.CFrame=base*item.frame;slot.part:SetAttribute("CatMaterial",item.material);table.insert(slots,slot)
     end
     ctx:step(RunService.PreSimulation,keepFrozen)
     for i,slot in ipairs(slots)do
         ctx:statusText("building "..i.."/"..#slots)
-        ctx:attach(slot,slot.name,gen,slot.name=="LadderLightBrown"and alignToyLength or alignToyPanel);slot.building=false
+        ctx:attach(slot,slot.name,gen,slot.name=="LadderLightBrown"and alignToyLength or alignCatPanel);slot.building=false
     end
     ctx.ready=true
 end)

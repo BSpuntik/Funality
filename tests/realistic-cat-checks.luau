@@ -28,7 +28,7 @@ for _,entry in ipairs(ctx.toys)do
     assert(entry.toy.SpawnedInPlot,"Realistic Cat spawned outside the house")
     assert(not toyRoot(entry.toy).CanCollide,"Realistic Cat can fling the player")
 end
-assert(counts.TelevisionFlatscreen==90 and counts.PalletLightBrown==19 and counts.LadderLightBrown==6,"Wrong detailed cat materials")
+assert(counts.TelevisionFlatscreen==21 and counts.PalletLightBrown==90 and counts.LadderLightBrown==4,"Wrong detailed cat materials")
 fireFrame(.05)
 local physicalFrames={}
 local assemblyCount=0
@@ -45,7 +45,7 @@ for _,entry in ipairs(ctx.toys)do
         end
     end
 end
-assert(assemblyCount==295,"Unwelded television stands were not included in static holding")
+assert(assemblyCount==157,"Unwelded television stands were not included in static holding")
 do
     local toy
     for _,entry in ipairs(ctx.toys)do if entry.toy.Name=="TelevisionFlatscreen"then toy=entry.toy;break end end
@@ -90,8 +90,42 @@ for _,part in ipairs(world:GetChildren())do
         max=Vector3.new(math.max(max.X,p.X),math.max(max.Y,p.Y),math.max(max.Z,p.Z))
     end
 end
-assert((max-min).Y>50 and(max-min).Z>90 and(max-min).X>30,"Cat is too small to show its details")
-assert(roles.ribcage==32 and roles.head==12 and roles.whisker==4 and roles.ear==4 and roles.eye==2,"Missing feline anatomy")
+assert((max-min).Y>50 and(max-min).Z>80 and(max-min).X>30,"Cat is too small to show its details")
+assert(roles.ribcage==40 and roles.head==8 and roles.whisker==4 and roles.ear==4 and roles.eye==2,"Missing feline anatomy")
+do
+    local body={}
+    for part in pairs(frames)do
+        if part.Name=="FunalityRealisticCat ribcage"or part.Name=="FunalityRealisticCat body end"then
+            assert(part:GetAttribute("CatMaterial")=="pallet","A TV remains in the wooden torso")
+            table.insert(body,part)
+        end
+    end
+    assert(#body==48 and roles["head cap"]==8,"Torso or head end caps are missing")
+    local function covered(origin,direction)
+        for _,part in ipairs(body)do
+            local divisor=direction:Dot(part.CFrame.UpVector)
+            if math.abs(divisor)>.0001 then
+                local distance=(part.Position-origin):Dot(part.CFrame.UpVector)/divisor
+                if distance>.01 and distance<100 then
+                    local hit=part.CFrame:PointToObjectSpace(origin+direction*distance)
+                    if math.abs(hit.X)<=5.676 and math.abs(hit.Z)<=5.676 then return true end
+                end
+            end
+        end
+        return false
+    end
+    for _,z in ipairs({-18,-12,-4,4,12,18})do
+        local origin=Vector3.new(root.Position.X,27,root.Position.Z+z)
+        for i=0,31 do
+            local angle=i*math.pi/16
+            assert(covered(origin,Vector3.new(math.cos(angle),math.sin(angle),0)),"Gap between pallet torso panels")
+        end
+    end
+    for _,x in ipairs({-6,0,6})do for _,y in ipairs({22,27,32})do
+        local origin=Vector3.new(root.Position.X+x,y,root.Position.Z)
+        assert(covered(origin,Vector3.zAxis)and covered(origin,-Vector3.zAxis),"Open end in the pallet torso")
+    end end
+end
 root.CFrame=root.CFrame*CFrame.new(12,3,12)
 for i=1,20 do fireFrame(.05)end
 for part,frame in pairs(frames)do assert((part.Position-frame.Position).Magnitude<.001 and part.CFrame.LookVector:Dot(frame.LookVector)>.999,"Static cat animated or followed the player")end
@@ -105,12 +139,19 @@ assert(stand,"No standalone television assembly fixture")
 stand:Destroy();fireFrame(.1);pump(500)
 assert(ctx.enabled and #ctx.toys==115,"Missing TV subassembly did not repair its toy")
 disable("Realistic Cat")
+mockPalletScale=.8
+controls["Enable Realistic Cat"]:SetValue(true);pump(1500)
+assert(ctx.enabled and #ctx.toys==115,"Pallet-size adaptation broke the house budget")
+local firstBody
+for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityRealisticCat ribcage"then firstBody=part;break end end
+assert(firstBody and math.abs(firstBody.Position.Y-27*.8)<.001,"Torso spacing did not adapt to the actual pallet dimensions")
+disable("Realistic Cat");mockPalletScale=1
 controls["Cat television toy name"]:SetValue("TestFlatPanel")
 controls["Enable Realistic Cat"]:SetValue(true);pump(1500)
 assert(ctx.enabled and not ctx.working,"Explicit TV identifier override failed")
 local exact=0
 for _,entry in ipairs(ctx.toys)do if entry.toy.Name=="TestFlatPanel"then exact+=1 end end
-assert(exact==90,"Explicit TV identifier override was ignored")
+assert(exact==21,"Explicit TV identifier override was ignored")
 disable("Realistic Cat")
 spawnFault="throw";controls["Enable Realistic Cat"]:SetValue(true);pump(100)
 assert(not ctx.enabled and not ctx.working and toyCount()==0,"Rejected cat build leaked resources")

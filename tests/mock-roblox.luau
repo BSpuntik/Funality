@@ -451,6 +451,7 @@ function destroy:FireServer(toy)
     if toy.Name=="FoodHamburger"and inPlot.Value and rigid and rigid.Attachment1 then mockBarrierDisabled=true end
     originalDestroy(self,toy)
 end
+local mockPalletScale=1
 function spawn:InvokeServer(name,cf)
     spawnCalls+=1
     local fault=spawnFault
@@ -460,6 +461,7 @@ function spawn:InvokeServer(name,cf)
     local toy=Instance.new("Model");toy.Name=name;toy.FixtureSpawnFrame=cf
     local part=addPart(toy,"SoundPart");part.CFrame=cf
     part.Size=name=="LadderLightBrown"and Vector3.new(2,22,1)or Vector3.new(11.35,1,11.35)
+    if name=="PalletLightBrown"then part.Size=part.Size*mockPalletScale end
     if name=="TelevisionFlatscreen"or name=="TestFlatPanel"then
         part.Size=Vector3.new(1,1,1);part.Transparency=1;part.AssemblyMass=.2
         toy.BoundsFrame=cf;toy.BoundsSize=Vector3.new(12,12,4)
