@@ -65,15 +65,20 @@ local function shape()
     for _,side in ipairs({-1,1})do
         for _,front in ipairs({true,false})do
             local x,z=side*10,front and -16 or 15
-            for i=0,2 do
-                local angle=i*math.pi*2/3
-                panel(front and "foreleg"or"hindleg","tv",Vector3.new(x+3.5*math.cos(angle),13,z+3.5*math.sin(angle)),Vector3.new(math.cos(angle),0,math.sin(angle)),Vector3.new(0,1,.25))
-            end
             local pawZ=front and -20 or 13
-            panel("paw","pallet",Vector3.new(x,3,pawZ),Vector3.yAxis)
-            panel("toe","tv",Vector3.new(x,4.2,pawZ-3),Vector3.new(0,.95,-.2),Vector3.xAxis)
             local foot=Vector3.new(x,3,pawZ)
             local up=(Vector3.new(x,25,z)-foot).Unit
+            local bone=segmentFrame(foot,foot+up*22,Vector3.xAxis)
+            -- Three close-fitting panels share the ladder's frame, not a separate hip transform.
+            for i=0,2 do
+                local angle=i*math.pi*2/3
+                local normal=bone.RightVector*math.cos(angle)+bone.UpVector*math.sin(angle)
+                local position=bone.Position+normal*2.4+up*(i==2 and -3 or 3)
+                panel(front and "foreleg"or"hindleg","tv",position,normal,up)
+                parts[#parts].skinFrame=bone:ToObjectSpace(parts[#parts].frame)
+            end
+            panel("paw","pallet",Vector3.new(x,3,pawZ),Vector3.yAxis)
+            panel("toe","tv",Vector3.new(x,4.2,pawZ-3),Vector3.new(0,.95,-.2),Vector3.xAxis)
             table.insert(parts,{role="leg bone",material="ladder",frame=segmentFrame(foot,foot+up*22,Vector3.xAxis)})
         end
         panel("muzzle","pallet",Vector3.new(side*4.5,42,-40.8),Vector3.new(side*.2,.2,-1),Vector3.xAxis)
@@ -330,13 +335,13 @@ ctx:bindToggle(main,function(gen)
     local _,yaw=root.CFrame:ToEulerAnglesYXZ()
     base=CFrame.new(root.Position.X,ground,root.Position.Z)*CFrame.Angles(0,yaw,0)
     for _,item in ipairs(layout)do
-        local slot={role=item.role,tailIndex=item.tailIndex,material=item.material,localFrame=item.frame,name=item.material=="tv"and tv or(item.material=="pallet"and"PalletLightBrown"or"LadderLightBrown"),part=newRigTarget(ctx,"FunalityRealisticCat "..item.role),building=true}
+        local slot={role=item.role,tailIndex=item.tailIndex,skinFrame=item.skinFrame,material=item.material,localFrame=item.frame,name=item.material=="tv"and tv or(item.material=="pallet"and"PalletLightBrown"or"LadderLightBrown"),part=newRigTarget(ctx,"FunalityRealisticCat "..item.role),building=true}
         slot.part.CFrame=base*item.frame;slot.part:SetAttribute("CatMaterial",item.material);table.insert(slots,slot)
     end
     ctx:step(RunService.PreSimulation,keepFrozen)
     for i,slot in ipairs(slots)do
         ctx:statusText("building "..i.."/"..#slots)
-        ctx:attach(slot,slot.name,gen,slot.name=="LadderLightBrown"and function(_,toy,part,attachment)alignToyLength(nil,toy,part,attachment);local _,size=toy:GetBoundingBox();motion.ladderLength=math.max(size.X,size.Y,size.Z)end or alignCatPanel);slot.building=false
+        ctx:attach(slot,slot.name,gen,slot.name=="LadderLightBrown"and function(_,toy,part,attachment)alignToyLength(nil,toy,part,attachment);local _,size=toy:GetBoundingBox();slot.ladderLength=math.max(size.X,size.Y,size.Z)end or alignCatPanel);slot.building=false
     end
     ctx.ready=true;motion:enter(gen)
 end)

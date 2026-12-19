@@ -40,6 +40,22 @@ local function connectedAppendages()
         for _,paw in ipairs(paws)do if(foot-paw.Position).Magnitude<.001 then connected=true end end
         assert(connected,"Ladder leg detached from its paw")
     end
+    local skins=parts("foreleg")
+    for _,skin in ipairs(parts("hindleg"))do table.insert(skins,skin)end
+    assert(#skins==12,"Cat legs lost their television volume")
+    for _,skin in ipairs(skins)do
+        local found=false
+        for _,bone in ipairs(bones)do
+            local delta=skin.Position-bone.Position
+            local along=delta:Dot(bone.CFrame.LookVector)
+            local radial=(delta-bone.CFrame.LookVector*along).Magnitude
+            if math.abs(radial-2.4)<.001 and math.abs(math.abs(along)-3)<.001 then
+                assert(math.abs(skin.CFrame.RightVector:Dot(bone.CFrame.LookVector))>.999,"Leg screen is not aligned lengthwise with its ladder")
+                found=true;break
+            end
+        end
+        assert(found,"Leg monitor separated from the ladder during a pose")
+    end
     for _,entry in ipairs(cat.toys)do
         local ap=entry.toy:FindFirstChild("AirflowFunPosition",true)
         local a=ap.Attachment0.Parent.CFrame*ap.Attachment0.CFrame
@@ -84,6 +100,21 @@ assert(debug:GetAttribute("State")=="Sitting"and hum.WalkSpeed<.1,"C did not sit
 local sittingTip=tails[3].Position+tails[3].CFrame.LookVector*11
 assert(sittingTip.Y<5 and sittingTip.Y<standingTip.Y-25,"Sitting did not tuck and wrap the tail")
 connectedAppendages()
+-- Repeated pose reversals must not flip the ladder width axis or tear apart the chain.
+for attempt=1,6 do
+    controls["Cat sit"]:SetValue(attempt%2==0)
+    for frame=1,8 do
+        local previous={}
+        for i,tail in ipairs(tails)do previous[i]=tail.CFrame end
+        nativeStep()
+        for i,tail in ipairs(tails)do
+            assert(tail.CFrame.RightVector:Dot(previous[i].RightVector)>.85,"Tail rolled abruptly during a pose change")
+            assert(tail.CFrame.LookVector:Dot(previous[i].LookVector)>.8,"Tail bend snapped during a pose change")
+            assert(math.abs(tail.CFrame.RightVector:Dot(tail.CFrame.LookVector))<.001,"Tail produced a degenerate frame")
+        end
+        connectedAppendages()
+    end
+end
 services.UserInputService.InputBegan:Fire({KeyCode=Enum.KeyCode.C,UserInputType=Enum.UserInputType.Keyboard},false)
 for i=1,28 do nativeStep()end
 assert(carActions.FunalityCatJump.callback("FunalityCatJump",Enum.UserInputState.Begin)==Enum.ContextActionResult.Sink)

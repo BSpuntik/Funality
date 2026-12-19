@@ -12877,15 +12877,20 @@ local function shape()
     for _,side in ipairs({-1,1})do
         for _,front in ipairs({true,false})do
             local x,z=side*10,front and -16 or 15
-            for i=0,2 do
-                local angle=i*math.pi*2/3
-                panel(front and "foreleg"or"hindleg","tv",Vector3.new(x+3.5*math.cos(angle),13,z+3.5*math.sin(angle)),Vector3.new(math.cos(angle),0,math.sin(angle)),Vector3.new(0,1,.25))
-            end
             local pawZ=front and -20 or 13
-            panel("paw","pallet",Vector3.new(x,3,pawZ),Vector3.yAxis)
-            panel("toe","tv",Vector3.new(x,4.2,pawZ-3),Vector3.new(0,.95,-.2),Vector3.xAxis)
             local foot=Vector3.new(x,3,pawZ)
             local up=(Vector3.new(x,25,z)-foot).Unit
+            local bone=segmentFrame(foot,foot+up*22,Vector3.xAxis)
+            -- Three close-fitting panels share the ladder's frame, not a separate hip transform.
+            for i=0,2 do
+                local angle=i*math.pi*2/3
+                local normal=bone.RightVector*math.cos(angle)+bone.UpVector*math.sin(angle)
+                local position=bone.Position+normal*2.4+up*(i==2 and -3 or 3)
+                panel(front and "foreleg"or"hindleg","tv",position,normal,up)
+                parts[#parts].skinFrame=bone:ToObjectSpace(parts[#parts].frame)
+            end
+            panel("paw","pallet",Vector3.new(x,3,pawZ),Vector3.yAxis)
+            panel("toe","tv",Vector3.new(x,4.2,pawZ-3),Vector3.new(0,.95,-.2),Vector3.xAxis)
             table.insert(parts,{role="leg bone",material="ladder",frame=segmentFrame(foot,foot+up*22,Vector3.xAxis)})
         end
         panel("muzzle","pallet",Vector3.new(side*4.5,42,-40.8),Vector3.new(side*.2,.2,-1),Vector3.xAxis)
@@ -13031,7 +13036,7 @@ function motion:enter(gen)
     self.nativeHeight=self.root.Size.Y*.5+(leg and leg.Size.Y or 2)+(hum.HipHeight or 0)
     self.scale=palletScale or 1
     self.phase="Ground";self.elapsed=0;self.time=0;self.cycle=0;self.sit=0;self.charge=0;self.gait=0;self.sitting=false
-    self.rotation=base.Rotation;self.lastBasis=base
+    self.rotation=base.Rotation;self.lastBasis=base;self.tailDirections={};self.tailRights={}
     self.debug=ctx:resource(Instance.new("Folder"));self.debug.Name="FunalityCatMotionState";self.debug.Parent=Workspace
     self.ready=true
     ctx:property(hum,"AutoRotate",true);ctx:property(hum,"UseJumpPower",true)
@@ -13143,13 +13148,24 @@ function motion:update(dt)
         limbs[(front and "front"or"rear")..side]={transform=transform,foot=foot,hip=hip,paw=CFrame.new(foot-Vector3.new(x,3,pawZ))}
     end end
     local tailPoints={bodyPose:PointToWorldSpace(Vector3.new(0,28,20))}
-    local length=self.ladderLength/self.scale
+    local tailLengths,legLengths={},{}
+    for _,slot in ipairs(slots)do
+        if slot.role=="tail"then tailLengths[slot.tailIndex]=(slot.ladderLength or 22)/self.scale
+        elseif slot.role=="leg bone"then
+            legLengths[(slot.localFrame.Z<0 and "front"or"rear")..(slot.localFrame.X<0 and -1 or 1)]=(slot.ladderLength or 22)/self.scale
+        end
+    end
+    local tailFrames={}
     for i=1,3 do
         local t=self.time*math.pi*2*self.tailSpeed-(i-1)*.7
         local swing=math.sin(t)*math.rad(self.tailSway)*( .55+self.gait*.6)
-        local standing=Vector3.new(swing*(.4+i*.2),.65+(i-1)*.14,.75-(i-1)*.48).Unit
+        local pitch=math.rad(45+(i-1)*24)
+        local standing=Vector3.new(math.sin(swing),math.sin(pitch),math.cos(pitch)*math.cos(swing)).Unit
         local resting=({Vector3.new(.78,-.2,-.6),Vector3.new(.12,0,-1),Vector3.new(-.95,0,-.3)})[i].Unit
-        local direction=standing:Lerp(resting,self.sit).Unit
+        local wanted=standing:Lerp(resting,self.sit).Unit
+        local previous=self.tailDirections[i]or wanted
+        local direction=previous:Lerp(wanted,1-math.exp(-7*dt)).Unit
+        local length=tailLengths[i]or 22
         local from=tailPoints[i]
         local dy=math.max(1.5,from.Y+direction.Y*length)-from.Y
         if math.abs(dy-direction.Y*length)>.001 then
@@ -13157,19 +13173,30 @@ function motion:update(dt)
             direction=flat*math.sqrt(math.max(0,1-(dy/length)^2))+Vector3.yAxis*(dy/length)
         end
         tailPoints[i+1]=from+direction*length
+        self.tailDirections[i]=direction
+        -- Transport the width axis instead of switching lookAt up axes near a vertical curl.
+        local right=self.tailRights[i]or Vector3.xAxis
+        right-=direction*right:Dot(direction)
+        if right.Magnitude<.01 then right=Vector3.yAxis-direction*direction.Y end
+        right=right.Unit;self.tailRights[i]=right
+        tailFrames[i]=CFrame.fromMatrix((from+tailPoints[i+1])*.5,right,right:Cross(direction),-direction)
     end
     local headRoles={head=true,["head cap"]=true,ear=true,muzzle=true,cheek=true,eye=true,brow=true,nose=true,whisker=true}
     for _,slot in ipairs(slots)do
         local role=slot.role
         if role=="tail"then
-            slot.part.CFrame=basis*scaled(segmentFrame(tailPoints[slot.tailIndex],tailPoints[slot.tailIndex+1],Vector3.xAxis),self.scale)
+            slot.part.CFrame=basis*scaled(tailFrames[slot.tailIndex],self.scale)
         elseif role=="foreleg"or role=="hindleg"or role=="paw"or role=="toe"or role=="leg bone"then
             local side=slot.localFrame.X<0 and -1 or 1
             local front=(role=="foreleg")or(role~="hindleg"and slot.localFrame.Z<0)
             local limb=limbs[(front and "front"or"rear")..side]
+            local up=(limb.hip-limb.foot).Unit
+            local length=legLengths[(front and "front"or"rear")..side]or 22
+            local bone=segmentFrame(limb.foot,limb.foot+up*length,Vector3.xAxis)
             if role=="leg bone"then
-                local up=(limb.hip-limb.foot).Unit
-                slot.part.CFrame=basis*scaled(segmentFrame(limb.foot,limb.foot+up*length,Vector3.xAxis),self.scale)
+                slot.part.CFrame=basis*scaled(bone,self.scale)
+            elseif slot.skinFrame then
+                slot.part.CFrame=basis*scaled(bone*slot.skinFrame,self.scale)
             else slot.part.CFrame=basis*scaled((role=="paw"or role=="toe")and limb.paw*slot.localFrame or limb.transform*slot.localFrame,self.scale)end
         else slot.part.CFrame=basis*scaled((headRoles[role]and headPose or(role=="neck"and neckPose or bodyPose))*slot.localFrame,self.scale)end
     end
@@ -13356,13 +13383,13 @@ ctx:bindToggle(main,function(gen)
     local _,yaw=root.CFrame:ToEulerAnglesYXZ()
     base=CFrame.new(root.Position.X,ground,root.Position.Z)*CFrame.Angles(0,yaw,0)
     for _,item in ipairs(layout)do
-        local slot={role=item.role,tailIndex=item.tailIndex,material=item.material,localFrame=item.frame,name=item.material=="tv"and tv or(item.material=="pallet"and"PalletLightBrown"or"LadderLightBrown"),part=newRigTarget(ctx,"FunalityRealisticCat "..item.role),building=true}
+        local slot={role=item.role,tailIndex=item.tailIndex,skinFrame=item.skinFrame,material=item.material,localFrame=item.frame,name=item.material=="tv"and tv or(item.material=="pallet"and"PalletLightBrown"or"LadderLightBrown"),part=newRigTarget(ctx,"FunalityRealisticCat "..item.role),building=true}
         slot.part.CFrame=base*item.frame;slot.part:SetAttribute("CatMaterial",item.material);table.insert(slots,slot)
     end
     ctx:step(RunService.PreSimulation,keepFrozen)
     for i,slot in ipairs(slots)do
         ctx:statusText("building "..i.."/"..#slots)
-        ctx:attach(slot,slot.name,gen,slot.name=="LadderLightBrown"and function(_,toy,part,attachment)alignToyLength(nil,toy,part,attachment);local _,size=toy:GetBoundingBox();motion.ladderLength=math.max(size.X,size.Y,size.Z)end or alignCatPanel);slot.building=false
+        ctx:attach(slot,slot.name,gen,slot.name=="LadderLightBrown"and function(_,toy,part,attachment)alignToyLength(nil,toy,part,attachment);local _,size=toy:GetBoundingBox();slot.ladderLength=math.max(size.X,size.Y,size.Z)end or alignCatPanel);slot.building=false
     end
     ctx.ready=true;motion:enter(gen)
 end)
