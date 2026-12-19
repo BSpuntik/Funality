@@ -505,6 +505,7 @@ assert(limitedCount==2 and usedPoints.Value<=100,"Sparkler ring did not respect 
 disable("Saturn")
 capacity.Value=1000;usedPoints.Value=0
 controls["Saturn ring material"]:SetValue("PalletLightBrown")
+${fs.readFileSync("tests/visual-checks.luau","utf8")}
 Window:SetVisible(true)
 enable("Wings")
 enable("Spider Legs")
@@ -517,6 +518,14 @@ enable("Saturn")
 enable("UFO")
 
 enable("Centipede")
+local visualUnloadModel=Instance.new("Model",world);visualUnloadModel.Name="PalletLightBrown"
+local visualUnloadPart=Instance.new("Part",visualUnloadModel);visualUnloadPart.Material=Enum.Material.Wood;visualUnloadPart.Transparency=.13
+local visualUnloadColor=visualUnloadPart.Color
+local visualUnloadBrightness=services.Lighting.Brightness
+controls["Pallet scope"]:SetDefault("All pallets")
+controls["Enable Shader"]:SetValue(true);controls["Enable Reflected World"]:SetValue(true);controls["Enable Pallet Custom"]:SetValue(true)
+pump(20);for i=1,20 do fireFrame(.05)end
+assert(visualUnloadPart.Material==Enum.Material.Neon,"Visual unload fixture was not active")
 rightArm.CFrame=root.CFrame*CFrame.new(1.5,0,0)
 local finalAnimationToy=spawn:InvokeServer("NinjaKunai",root.CFrame*CFrame.new(2,0,0))
 controls["Pick Item with mouse"]:Click();mouseState.Target=toyRoot(finalAnimationToy)
@@ -527,6 +536,10 @@ assert(root.Anchored,"Animation editor did not freeze the unload fixture")
 controls["Unload Script"]:Click()
 pump(30)
 assert(Unloaded and FakeAirflow.Unloaded and not FakeAirflow.ScreenGui.Parent,"Unload did not remove the menu")
+assert(visualUnloadPart.Material==Enum.Material.Wood and visualUnloadPart.Transparency==.13 and visualUnloadPart.Color==visualUnloadColor,"Unload did not restore original visual materials")
+assert(services.Lighting.Brightness==visualUnloadBrightness and not services.Lighting:FindFirstChild("FunalityVisual_cc")and not services.Lighting:FindFirstChild("FunalityPalletBloom"),"Unload leaked visual lighting effects")
+assert(not visualUnloadPart:FindFirstChild("FunalityPalletImage"),"Unload leaked a custom pallet image")
+visualUnloadModel:Destroy()
 for _,ctx in ipairs(FunControllers)do
     assert(not ctx.enabled and #ctx.connections==0 and #ctx.resources==0 and #ctx.toys==0,"Unload leaked a feature")
 end

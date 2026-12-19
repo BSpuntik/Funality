@@ -148,6 +148,12 @@ function Config:validateControl(record,value)
     if record.kind=="AddSlider"then
         assert(type(value)=="number","Expected slider number.")
         assert(value>=(record.spec.Min or 0)and value<=(record.spec.Max or 100),"Slider value is outside its limits.")
+    elseif record.kind=="AddColorPicker"then
+        assert(type(value)=="table"and value.__type=="Color3","Expected an encoded color.")
+        for _,channel in ipairs({"r","g","b"})do
+            local number=value[channel]
+            assert(type(number)=="number"and number==number and number>=0 and number<=1,"Invalid color channel.")
+        end
     elseif record.kind=="AddToggle"then assert(type(value)=="boolean","Expected toggle boolean.")
     elseif record.kind=="AddDropdown"then
         local allowed={};for _,item in ipairs(record.spec.Values or{})do allowed[item]=true end
@@ -179,7 +185,10 @@ function Config:apply(data,restoreEnabled)
                     if restoreEnabled and value then table.insert(enable,record)end
                 else
                     local setter=record.kind=="AddDropdown"and record.element.SetDefault or record.element.SetValue
-                    if setter then setter(record.element,copyValue(value))end
+                    if setter then
+                        local restored=record.kind=="AddColorPicker"and Color3.new(value.r,value.g,value.b)or copyValue(value)
+                        setter(record.element,restored)
+                    end
                 end
             end
         end

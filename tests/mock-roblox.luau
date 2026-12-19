@@ -104,8 +104,21 @@ function CFrame.lookAt(p,q,up)
 end
 function CFrame.fromMatrix(p,r,u,b)return frame(p,r,u,b or r:Cross(u))end
 CFrame.identity=CFrame.new()
-Color3={fromRGB=function(...)return {...}end}
-Color3.new=Color3.fromRGB
+local Colors={};Colors.__index=Colors
+function Colors.__eq(a,b)return a.R==b.R and a.G==b.G and a.B==b.B end
+Color3={new=function(r,g,b)return setmetatable({R=r or 0,G=g or 0,B=b or 0,_kind="Color3"},Colors)end}
+Color3.fromRGB=function(r,g,b)return Color3.new(r/255,g/255,b/255)end
+function Colors:ToHSV()
+    local hi,lo=math.max(self.R,self.G,self.B),math.min(self.R,self.G,self.B);local d=hi-lo
+    local h=0
+    if d>0 then if hi==self.R then h=((self.G-self.B)/d)%6 elseif hi==self.G then h=(self.B-self.R)/d+2 else h=(self.R-self.G)/d+4 end end
+    return h/6,hi==0 and 0 or d/hi,hi
+end
+Color3.fromHSV=function(h,s,v)
+    local i=math.floor(h*6);local f=h*6-i;local p,q,t=v*(1-s),v*(1-f*s),v*(1-(1-f)*s)
+    local rgb=({{v,t,p},{q,v,p},{p,v,t},{p,q,v},{t,p,v},{v,p,q}})[i%6+1]
+    return Color3.new(table.unpack(rgb))
+end
 local function anyEnum()return setmetatable({}, {__index=function(self,key)local t=anyEnum();rawset(self,key,t);return t end})end
 Enum=anyEnum()
 UDim2={new=function(...)return {...}end,fromScale=function(...)return {...}end,fromOffset=function(...)return {...}end}
@@ -158,7 +171,7 @@ Instance={new=function(class,parent)
         MouseEnter=signal(),MouseLeave=signal(),MouseButton1Down=signal(),MouseButton1Up=signal(),MouseDrag=signal(),
         MouseButton1Click=signal(),InputBegan=signal(),Event=signal(),
         CFrame=CFrame.new(),Size=Vector3.new(1,1,1),AssemblyLinearVelocity=Vector3.zero,AssemblyAngularVelocity=Vector3.zero,
-        CanCollide=true,CanQuery=true,Massless=false,Anchored=false,ReceiveAge=0,Transparency=0,Color=Color3.new(1,1,1),
+        CanCollide=true,CanQuery=true,Massless=false,Anchored=false,ReceiveAge=0,Transparency=0,Reflectance=0,Material=Enum.Material.Plastic,MaterialVariant="",Color=Color3.new(1,1,1),
         Health=100,WalkSpeed=16,HipHeight=0,MoveDirection=Vector3.zero,PlatformStand=false,AutoRotate=true,BreakJointsOnDeath=true},I)
     if parent then obj.Parent=parent end
     return obj
@@ -353,6 +366,12 @@ local can=Instance.new("BoolValue",player);can.Name="CanSpawnToy";can.Value=true
 local capacity=Instance.new("IntValue",player);capacity.Name="ToysLimitCap";capacity.Value=1000
 usedPoints=Instance.new("IntValue",player);usedPoints.Name="UsedToyPoints";usedPoints.Value=0
 local services={Players={LocalPlayer=player,PlayerAdded=signal(),PlayerRemoving=signal()},ReplicatedStorage=storage,Workspace=world,RunService={Heartbeat=signal()},UserInputService={TouchEnabled=false}}
+local lighting=Instance.new("Lighting",storage)
+lighting.Name="Lighting";lighting.Brightness=2;lighting.ClockTime=14;lighting.ExposureCompensation=0
+lighting.Ambient=Color3.fromRGB(90,90,90);lighting.OutdoorAmbient=Color3.fromRGB(128,128,128)
+lighting.GlobalShadows=true;lighting.ShadowSoftness=.3;lighting.EnvironmentDiffuseScale=.8;lighting.EnvironmentSpecularScale=.6
+lighting.FogStart=0;lighting.FogEnd=100000;lighting.FogColor=Color3.fromRGB(192,192,192)
+services.Lighting=lighting
 services.HttpService=JsonService
 local carActions={}
 services.ContextActionService={}
@@ -581,6 +600,7 @@ function UI:AddToggle(config)return element(config)end
 function UI:AddSlider(config)return element(config)end
 function UI:AddTextbox(config)return element(config)end
 function UI:AddKeybind(config)return element(config)end
+function UI:AddColorPicker(config)return element(config)end
 function UI:AddDropdown(config)return element(config)end
 function UI:AddButton(config)local e=element(config);function e:Click()config.Callback()end;return e end
 function UI:AddSection()return setmetatable({}, {__index=UI})end
