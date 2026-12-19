@@ -11,6 +11,7 @@ local bodyResponse=18
 local legInterval,gaitSweep,waveSpacing,antennaLift=2,12,6,2
 local rearAntennae=true
 local frontAntennaHeight,frontAntennaSpread,antennaTime=4,5,0
+local bodyHalfWidth,bodyHalfDepth,bodyHalfThickness=5,5,.5
 local legHeight,legAngle,kneeAngle=-.5,0,22
 local gaitMotion=0
 local climb=true
@@ -308,12 +309,18 @@ local function update(dt)
             if slot.rear then
                 base=frame:PointToWorldSpace(Vector3.new(slot.side*3,1,5))
                 tip=frame:PointToWorldSpace(Vector3.new(slot.side*(8+math.sin(distance*.1)*.7),antennaLift,5+ladderLength*.85))
+            elseif slot.lower then
+                local phase=antennaTime*1.35+slot.side*.8
+                local direction=Vector3.new(slot.side*(.14+math.sin(phase)*.025),.015+math.sin(phase*.9)*.02,-1).Unit
+                base=frame:PointToWorldSpace(Vector3.new(slot.side*math.min(1.7,bodyHalfWidth*.35),bodyHalfThickness*.6,-bodyHalfDepth*.85))
+                tip=base+frame:VectorToWorldSpace(direction)*ladderLength
             else
                 local phase=antennaTime*1.7+slot.side*1.1
                 local yaw=.40+math.sin(phase)*.07
-                local pitch=.34+math.sin(phase*.83+.9)*.10
+                local pitch=.40+frontAntennaHeight*.035+math.sin(phase*.83+.9)*.08
                 local direction=Vector3.new(slot.side*yaw,pitch,-.9).Unit
-                base=frame:PointToWorldSpace(Vector3.new(slot.side*frontAntennaSpread,frontAntennaHeight,-6))
+                local spread=math.min(frontAntennaSpread,math.max(.5,bodyHalfWidth-.4))
+                base=frame:PointToWorldSpace(Vector3.new(slot.side*spread,bodyHalfThickness*.8,-bodyHalfDepth*.85))
                 tip=base+frame:VectorToWorldSpace(direction)*ladderLength
             end
             slot.part.CFrame=segmentFrame(base,tip,frame.UpVector)
@@ -331,6 +338,20 @@ local function alignLadder(_,toy,part,attachment)
     table.sort(axes,function(a,b)return a.size<b.size end)
     attachment.CFrame=part.CFrame:ToObjectSpace(CFrame.lookAt(bounds.Position,bounds.Position+axes[3].axis,axes[1].axis))
     ladderLength=axes[3].size
+end
+local function alignBody(self,toy,part,attachment)
+    alignToyPanel(self,toy,part,attachment)
+    local bounds,size=toy:GetBoundingBox()
+    local panel=part.CFrame*attachment.CFrame
+    local axes={bounds.RightVector*size.X,bounds.UpVector*size.Y,bounds.LookVector*size.Z}
+    local function halfExtent(direction)
+        local total=0
+        for _,axis in ipairs(axes)do total+=math.abs(axis:Dot(direction))end
+        return total*.5
+    end
+    bodyHalfWidth=halfExtent(panel.RightVector)
+    bodyHalfDepth=halfExtent(panel.LookVector)
+    bodyHalfThickness=halfExtent(panel.UpVector)
 end
 ctx.prepareToy=function(toy)
     local function prepare(part)if part:IsA("BasePart")then ctx:property(part,"CanCollide",false);ctx:property(part,"CanTouch",false);ctx:property(part,"Massless",true)end end
@@ -394,11 +415,12 @@ ctx:bindToggle(main,function(gen)
         end
     end
     add("antenna","LadderLightBrown",{side=-1});add("antenna","LadderLightBrown",{side=1})
+    add("antenna","LadderLightBrown",{side=-1,lower=true});add("antenna","LadderLightBrown",{side=1,lower=true})
     if rearAntennae then add("antenna","LadderLightBrown",{side=-1,rear=true});add("antenna","LadderLightBrown",{side=1,rear=true})end
     update(0);ctx:step(RunService.PreSimulation,update)
     for i,slot in ipairs(slots)do
         ctx:statusText("building "..i.."/"..#slots)
-        ctx:attach(slot,slot.name,gen,slot.kind=="body"and alignToyPanel or alignLadder);slot.building=false
+        ctx:attach(slot,slot.name,gen,slot.kind=="body"and alignBody or alignLadder);slot.building=false
     end
     ctx.ready=true
     ctx:watchSlots(slots)
@@ -413,15 +435,10 @@ local function setBodyHeight(value)
     targetHeight=v
     if not headFrame then height=v end
 end
-local centipedeMode=main:AddDropdown({Name="Centipede mode",Values={"Mini","Big"},Default="Mini",Multi=false,Callback=function(v)
+main:AddDropdown({Name="Centipede mode",Values={"Mini","Big"},Default="Mini",Multi=false,Callback=function(v)
     if(v=="Mini"or v=="Big")and v~=mode then mode=v;rebuild()end
 end})
-local centipedeControls={}
-local function slider(...)
-    local control=sectionSlider(options,...)
-    centipedeControls[select(1,...)]=control
-    return control
-end
+local function slider(...)return sectionSlider(options,...)end
 slider("Centipede segments",3,32,24,function(v)v=math.floor(v);if v~=segments then segments=v;rebuild()end end)
 slider("Centipede segment spacing",3,14,3.5,function(v)if v~=spacing then spacing=v;rebuild()end end,1)
 slider("Centipede leg interval",1,3,2,function(v)v=math.floor(v);if v~=legInterval then legInterval=v;rebuild()end end)
@@ -439,25 +456,11 @@ slider("Centipede wave spacing",2,12,6,function(v)waveSpacing=v end,1)
 slider("Centipede antenna lift",0,12,2,function(v)antennaLift=v end,1)
 slider("Centipede front antenna height",0,12,4,function(v)frontAntennaHeight=v end,1)
 slider("Centipede front antenna spread",3,12,5,function(v)frontAntennaSpread=v end,1)
-local rearControl=options:AddToggle({Name="Centipede rear antennae",Default=true,Callback=function(v)if v~=rearAntennae then rearAntennae=v;rebuild()end end})
+options:AddToggle({Name="Centipede rear antennae",Default=true,Callback=function(v)if v~=rearAntennae then rearAntennae=v;rebuild()end end})
 slider("Centipede turn response",3,20,6,function(v)turnResponse=v end,1)
 slider("Centipede body response",3,25,18,function(v)bodyResponse=v end,1)
 slider("Centipede step time",.1,.6,.4,function(v)stepTime=v end,2)
 slider("Centipede step lift",0,20,3,function(v)stepHeight=v end,1)
-main:AddButton({Name="Build video reference",Callback=function()
-    ctx:stop();ctx:sync(false)
-    centipedeMode:SetDefault("Mini")
-    for _,setting in ipairs({
-        {"Centipede segments",24},{"Centipede segment spacing",3.5},{"Centipede leg interval",2},
-        {"Centipede height",8},{"Centipede leg height",-.5},{"Centipede leg angle",0},
-        {"Centipede speed",80},{"Centipede gait sweep",12},{"Centipede wave spacing",6},
-        {"Centipede antenna lift",2},{"Centipede turn response",6},{"Centipede body response",18},
-        {"Centipede front antenna height",4},{"Centipede front antenna spread",5},
-        {"Centipede step time",.4},{"Centipede step lift",3},
-    })do centipedeControls[setting[1]]:SetValue(setting[2])end
-    rearControl:SetValue(true)
-    ctx.toggle:SetValue(true)
-end})
 options:AddToggle({Name="Centipede wall climbing",Default=true,Callback=function(v)climb=v end})
-main:AddParagraph({Name="Movement",Content="Default: video-reference 24-section Mini, 12 leg pairs, front/rear antennae and a traveling walking wave; automatically builds in a house. Build video reference restores these settings. Front antennae are raised, spread apart and move independently. Mini uses one ladder per leg; Big uses two. Up to 6 Mini segments at spacing 10 or less can build on the spot. Mode, segment count, spacing, leg interval and rear antennae require rebuild. Speed: 40-500 studs/s. Body height accepts a number or slider and changes smoothly. Gait sweep adds a small forward/back leg swing; wave spacing controls the traveling rhythm. Lower body response smooths segment turns. Segments climb in sequence. Toys and small surface bumps are ignored. Close the menu for WASD/mobile movement. Jump is disabled; Stop restores normal movement."})
+main:AddParagraph({Name="Movement",Content="Default: 24-section Mini, 12 leg pairs, two front antenna pairs and rear antennae; builds in a house. Upper front antennae attach to the head edges and angle upward; the lower pair sits closer together. Mini uses one ladder per leg; Big uses two. Up to 6 Mini sections at spacing 10 or less can build on the spot. Layout changes require rebuilding. Speed: 40-500 studs/s. Body height accepts a number or slider and changes smoothly. Close the menu for WASD/mobile movement. Toys and small bumps are ignored. Jump is disabled; Stop restores normal movement."})
 end

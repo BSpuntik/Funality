@@ -2,7 +2,7 @@ assert(tabs.Centipede,"Centipede tab is missing")
 local originalRoot=root.CFrame
 assert(controls["Centipede mode"].Value=="Mini"and controls["Centipede segments"].Value==24 and controls["Centipede segment spacing"].Value==3.5 and controls["Centipede rear antennae"].Value==true,"Video reference is not the default Centipede")
 local defaultCentipede=enable("Centipede")
-assert(defaultCentipede.needsPlot and #defaultCentipede.toys==52,"Default Enable did not build the video-reference layout")
+assert(defaultCentipede.needsPlot and #defaultCentipede.toys==54,"Default Enable did not build the video-reference layout")
 fireFrame(.05)
 local defaultHead,defaultAntennae
 defaultAntennae={}
@@ -10,7 +10,8 @@ for _,part in ipairs(world:GetChildren())do
     if part.Name=="FunalityCentipedebody"and not defaultHead then defaultHead=part end
     if part.Name=="FunalityCentipedeantenna"then table.insert(defaultAntennae,part)end
 end
-assert(#defaultAntennae==4,"Default front/rear antennae are missing")
+assert(not controls["Build video reference"],"Removed reference button is still present")
+assert(#defaultAntennae==6,"Default front/rear antennae are missing")
 local oldAntennaFrames={}
 for i=1,2 do
     local antenna=defaultAntennae[i]
@@ -18,9 +19,16 @@ for i=1,2 do
     local tip=antenna.Position+antenna.CFrame.LookVector*11
     local localBase=defaultHead.CFrame:PointToObjectSpace(base)
     local localTip=defaultHead.CFrame:PointToObjectSpace(tip)
-    assert(math.abs(localBase.X)>=4.99 and localBase.Y>=3.99 and localBase.Z<-5.99,"Front antennae are not raised and spread apart")
-    assert(localTip.Y>10 and localTip.Z<-20,"Front antennae do not extend upward and ahead of the head")
+    assert(math.abs(localBase.X)>=4.5 and math.abs(localBase.X)<=5 and localBase.Y>=0 and localBase.Y<=.5 and localBase.Z>=-5 and localBase.Z<=-4,"Upper antenna bases do not touch the pallet body")
+    assert(localTip.Y>8 and localTip.Z<-20,"Front antennae do not extend upward and ahead of the head")
     oldAntennaFrames[i]=antenna.CFrame
+end
+for i=3,4 do
+    local antenna=defaultAntennae[i]
+    local base=defaultHead.CFrame:PointToObjectSpace(antenna.Position-antenna.CFrame.LookVector*11)
+    local tip=defaultHead.CFrame:PointToObjectSpace(antenna.Position+antenna.CFrame.LookVector*11)
+    assert(math.abs(base.X)<2 and base.Y>=0 and base.Y<=.5 and base.Z>=-5 and base.Z<=-4,"Lower antennae are not close together and connected to the head")
+    assert(tip.Y<2 and tip.Z<-20,"Lower antennae are not below the raised pair")
 end
 for i=1,8 do fireFrame(.05)end
 for i=1,2 do assert((defaultAntennae[i].Position-oldAntennaFrames[i].Position).Magnitude>.05,"Front antennae do not move while standing")end
@@ -44,7 +52,7 @@ local centipede=enable("Centipede")
 assert(centipede.enabled,"Query-only floor or NaN destruction boundary prevented startup")
 centipedeCollisionMiss=false
 world.FallenPartsDestroyHeight=originalBoundary
-assert(#centipede.toys==32 and hum.PlatformStand and not hum.AutoRotate,"Centipede did not initialize its body and movement")
+assert(#centipede.toys==34 and hum.PlatformStand and not hum.AutoRotate,"Centipede did not initialize its body and movement")
 for _,entry in ipairs(centipede.toys)do assert(entry.toy.SpawnedInPlot,"Big must build in a house")end
 local function connectedBody(count,spacing)
     local frames={}
@@ -78,7 +86,7 @@ for _,entry in ipairs(centipede.toys)do
     assert(not part.CanCollide and not part.CanTouch,"Centipede toys collide with the player")
     if entry.toy.Name=="PalletLightBrown"then bodyParts+=1;table.insert(bodies,part)else assert(entry.toy.Name=="LadderLightBrown");legParts+=1 end
 end
-assert(bodyParts==6 and legParts==26,"Wrong centipede body/ladder counts")
+assert(bodyParts==6 and legParts==28,"Wrong centipede body/ladder counts")
 fireFrame(.05)
 assert(math.abs(root.Position.Y-14)<.001,"Centipede body height is not supported on the floor")
 local firstKnee
@@ -192,14 +200,14 @@ centipedeTestSurface=false
 root.CFrame=originalRoot
 controls["Centipede segments"]:SetValue(4)
 local smallCentipede=enable("Centipede")
-assert(#smallCentipede.toys==22,"Centipede segment count did not rebuild the correct layout")
+assert(#smallCentipede.toys==24,"Centipede segment count did not rebuild the correct layout")
 Window:SetVisible(false);pressedKeys[Enum.KeyCode.D]=true
 for i=1,80 do fireFrame(.1)end
 pressedKeys[Enum.KeyCode.D]=nil
 local beforeRepair=root.CFrame
 local removed=smallCentipede.toys[1].toy
 removed:Destroy();fireFrame(.1);pump(200)
-assert(smallCentipede.enabled and #smallCentipede.toys==22,"Centipede did not repair a removed body toy")
+assert(smallCentipede.enabled and #smallCentipede.toys==24,"Centipede did not repair a removed body toy")
 assert((root.Position-beforeRepair.Position).Magnitude<.01,"House repair moved the walking Centipede away from its body")
 connectedBody(4,10)
 disable("Centipede")
@@ -207,7 +215,7 @@ controls["Centipede segments"]:SetValue(6)
 spawnFault="throw";controls["Enable Centipede"]:SetValue(true);pump(100)
 assert(not centipede.enabled and not centipede.working and toyCount()==0 and not hum.PlatformStand,"Failed centipede build leaked toys or movement state")
 spawnFault=nil;controls["Retry Centipede"]:Click();pump(350)
-assert(centipede.enabled and #centipede.toys==32,"Centipede could not retry a rejected spawn")
+assert(centipede.enabled and #centipede.toys==34,"Centipede could not retry a rejected spawn")
 disable("Centipede")
 root.CFrame=originalRoot
 local beforeNoGroundPlatform=hum.PlatformStand
@@ -220,7 +228,7 @@ Window:SetVisible(true)
 controls["Centipede mode"]:SetValue("Mini")
 root.CFrame=CFrame.new(0,3,0);pump(2)
 local mini=enable("Centipede")
-assert(not mini.needsPlot and #mini.toys==20,"Small Mini should use one ladder per leg without a house")
+assert(not mini.needsPlot and #mini.toys==22,"Small Mini should use one ladder per leg without a house")
 for _,entry in ipairs(mini.toys)do assert(not entry.toy.SpawnedInPlot,"Small Mini unexpectedly built in a house")end
 for _,part in ipairs(world:GetChildren())do assert(part.Name~="FunalityCentipedelower","Mini still has two-piece legs")end
 connectedBody(6,10)
@@ -250,7 +258,7 @@ disable("Centipede")
 controls["Centipede segments"]:SetValue(7)
 root.CFrame=CFrame.new(0,3,0);pump(2)
 mini=enable("Centipede")
-assert(mini.needsPlot and #mini.toys==23,"Enlarged Mini did not switch to a house")
+assert(mini.needsPlot and #mini.toys==25,"Enlarged Mini did not switch to a house")
 for _,entry in ipairs(mini.toys)do assert(entry.toy.SpawnedInPlot,"Enlarged Mini toy spawned outside its house")end
 connectedBody(7,10)
 disable("Centipede")
@@ -264,9 +272,12 @@ controls["Centipede segment spacing"]:SetValue(10)
 controls["Centipede mode"]:SetValue("Big")
 root.CFrame=originalRoot
 Window:SetVisible(true)
-controls["Build video reference"]:Click();pump(500)
+for _,setting in ipairs({{"Centipede segments",24},{"Centipede segment spacing",3.5},{"Centipede leg interval",2},{"Centipede height",8},{"Centipede speed",80},{"Centipede gait sweep",12},{"Centipede antenna lift",2},{"Centipede turn response",6},{"Centipede body response",18},{"Centipede step time",.4},{"Centipede step lift",3}})do controls[setting[1]]:SetValue(setting[2])end
+controls["Centipede rear antennae"]:SetValue(true)
+controls["Centipede mode"]:SetValue("Mini")
+controls["Enable Centipede"]:SetValue(true);pump(500)
 local reference=controller("Centipede")
-assert(reference.enabled and not reference.working and reference.needsPlot and #reference.toys==52,"Video reference did not build its dense Mini layout in a house")
+assert(reference.enabled and not reference.working and reference.needsPlot and #reference.toys==54,"Video reference did not build its dense Mini layout in a house")
 assert(controls["Centipede mode"].Value=="Mini"and controls["Centipede segments"].Value==24 and controls["Centipede leg interval"].Value==2,"Reference preset did not update configuration controls")
 local referenceBodies,referenceLadders,referenceAnts=0,0,0
 for _,entry in ipairs(reference.toys)do
@@ -274,7 +285,7 @@ for _,entry in ipairs(reference.toys)do
     if entry.toy.Name=="PalletLightBrown"then referenceBodies+=1 else referenceLadders+=1 end
 end
 for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCentipedeantenna"then referenceAnts+=1 end end
-assert(referenceBodies==24 and referenceLadders==28 and referenceAnts==4,"Wrong reference body/leg/antenna count")
+assert(referenceBodies==24 and referenceLadders==30 and referenceAnts==6,"Wrong reference body/leg/antenna count")
 connectedBody(24,3.5)
 centipedeTestSurface=true
 Window:SetVisible(false);pressedKeys[Enum.KeyCode.W]=true
@@ -303,7 +314,7 @@ centipedeTestSurface=false
 local referenceConfig=Config:snapshot()
 disable("Centipede")
 Config:apply(referenceConfig,true);pump(500)
-assert(reference.enabled and #reference.toys==52,"Video reference settings did not survive config reload")
+assert(reference.enabled and #reference.toys==54,"Video reference settings did not survive config reload")
 disable("Centipede")
 controls["Centipede segments"]:SetValue(6)
 controls["Centipede segment spacing"]:SetValue(10)
