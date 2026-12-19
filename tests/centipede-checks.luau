@@ -1,5 +1,34 @@
 assert(tabs.Centipede,"Centipede tab is missing")
 local originalRoot=root.CFrame
+assert(controls["Centipede mode"].Value=="Mini"and controls["Centipede segments"].Value==24 and controls["Centipede segment spacing"].Value==3.5 and controls["Centipede rear antennae"].Value==true,"Video reference is not the default Centipede")
+local defaultCentipede=enable("Centipede")
+assert(defaultCentipede.needsPlot and #defaultCentipede.toys==52,"Default Enable did not build the video-reference layout")
+fireFrame(.05)
+local defaultHead,defaultAntennae
+defaultAntennae={}
+for _,part in ipairs(world:GetChildren())do
+    if part.Name=="FunalityCentipedebody"and not defaultHead then defaultHead=part end
+    if part.Name=="FunalityCentipedeantenna"then table.insert(defaultAntennae,part)end
+end
+assert(#defaultAntennae==4,"Default front/rear antennae are missing")
+local oldAntennaFrames={}
+for i=1,2 do
+    local antenna=defaultAntennae[i]
+    local base=antenna.Position-antenna.CFrame.LookVector*11
+    local tip=antenna.Position+antenna.CFrame.LookVector*11
+    local localBase=defaultHead.CFrame:PointToObjectSpace(base)
+    local localTip=defaultHead.CFrame:PointToObjectSpace(tip)
+    assert(math.abs(localBase.X)>=4.99 and localBase.Y>=3.99 and localBase.Z<-5.99,"Front antennae are not raised and spread apart")
+    assert(localTip.Y>10 and localTip.Z<-20,"Front antennae do not extend upward and ahead of the head")
+    oldAntennaFrames[i]=antenna.CFrame
+end
+for i=1,8 do fireFrame(.05)end
+for i=1,2 do assert((defaultAntennae[i].Position-oldAntennaFrames[i].Position).Magnitude>.05,"Front antennae do not move while standing")end
+disable("Centipede")
+-- Exercise the original Big and small Mini layouts independently of defaults.
+for _,setting in ipairs({{"Centipede segments",6},{"Centipede segment spacing",10},{"Centipede leg interval",1},{"Centipede height",14},{"Centipede gait sweep",0},{"Centipede antenna lift",7},{"Centipede turn response",8},{"Centipede body response",10},{"Centipede step time",.24},{"Centipede step lift",5}})do controls[setting[1]]:SetValue(setting[2])end
+controls["Centipede rear antennae"]:SetValue(false)
+controls["Centipede mode"]:SetValue("Big")
 local originalPlatform=hum.PlatformStand
 local originalAutoRotate=hum.AutoRotate
 local originalJumpPower=hum.JumpPower
