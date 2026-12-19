@@ -59,6 +59,8 @@ The layout has a hard maximum of 115 toys at five points each: 575 points. With 
 
 The television identifier is discovered from visible ReplicatedStorage/Workspace toy models or TV ToyName/ToyId values, including a model's DisplayName attribute. No unverified identifier is hard-coded. If the catalog is hidden, spawn one Flatscreen Television first and use Retry, or set its exact spawn name in Materials. Detection runs before any construction so a missing television does not leave a partial model. Detect cat television checks without spawning toys. Removed pieces repair through the shared rig; Stop restores reused toys and deletes newly spawned pieces.
 
+Static holding keeps position/orientation constraints active for owned parts, with gravity compensation at every independent assembly. Separate television stands and other unwelded pieces retain their captured offsets instead of only moving the toy root. Late-arriving pieces are added to the hold set, ownership is periodically checked, and missing assemblies repair their parent toy. Newly created holds are removed on repair/Stop. Stabilization uses no local Anchored changes and adds no spawned toys, so the 115-toy budget is unchanged. Offline checks displace the real fixture assemblies, apply falling/spinning velocities and verify active constraints, gravity balance, ownership recovery and unwelded/late-part handling.
+
 The large fixed silhouette and exact catalog-name handling are checked offline, along with house spawning, material counts, collision handling, failed-build cleanup and Retry. Runtime asset dimensions, television stands and surface text can change the appearance, so the final look must be checked in Roblox. The existing animated Cat Mech remains separate.
 
 ## Centipede

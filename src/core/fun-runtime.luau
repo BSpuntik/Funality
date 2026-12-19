@@ -503,8 +503,8 @@ function Rig:followSlots(slots,dt)
         local part,att,target=slot.controlled,slot.attachment,slot.target
         if not(part and part.Parent and att and att.Parent and target and target.Parent)then continue end
         local owned=isOwner(part)
-        if slot.position and slot.position.Parent then slot.position.Enabled=not owned end
-        if slot.orientation and slot.orientation.Parent then slot.orientation.Enabled=not owned end
+        if slot.position and slot.position.Parent then slot.position.Enabled=not owned or self.keepPositionConstraints==true end
+        if slot.orientation and slot.orientation.Parent then slot.orientation.Enabled=not owned or self.keepPositionConstraints==true end
         if not owned then slot.lastGoal=nil;continue end
         local goal=slot.part.CFrame*target.CFrame*att.CFrame:Inverse()
         local previous=slot.lastGoal

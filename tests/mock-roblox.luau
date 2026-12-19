@@ -136,6 +136,7 @@ I.__index=function(self,key)
     if key=="Parent"then return rawget(self,"_parent")end
     if key=="Position"then return self.CFrame.Position end
     if key=="AssemblyRootPart"then return self end
+    if key=="AssemblyMass"then return 1 end
     if key=="AssemblyCenterOfMass"then return self.Position end
     return I[key]or self:FindFirstChild(key)
 end
@@ -242,7 +243,7 @@ local function pump(steps)
         end
     end
 end
-local world=Instance.new("Folder");world.Name="Workspace";world.FallenPartsDestroyHeight=-500
+local world=Instance.new("Folder");world.Name="Workspace";world.FallenPartsDestroyHeight=-500;world.Gravity=196.2
 local spawnLocation=Instance.new("Part",world);spawnLocation.Name="SpawnLocation";spawnLocation.CFrame=CFrame.new(0,15,0)
 world.CurrentCamera={CFrame=CFrame.new(0,10,20),CameraType=Enum.CameraType.Custom}
 local mockRoadVoid,mockRoadWall=false,false
@@ -456,10 +457,13 @@ function spawn:InvokeServer(name,cf)
     if fault=="throw"then error("Injected spawn rejection",0)end
     if fault=="hang"then task.wait(60);return nil end
     if fault=="late"then task.wait(12)end
-    local toy=Instance.new("Model");toy.Name=name
+    local toy=Instance.new("Model");toy.Name=name;toy.FixtureSpawnFrame=cf
     local part=addPart(toy,"SoundPart");part.CFrame=cf
     part.Size=name=="LadderLightBrown"and Vector3.new(2,22,1)or Vector3.new(11.35,1,11.35)
-    if name=="TelevisionBlack"or name=="TestFlatPanel"then part.Size=Vector3.new(12,8,2)end
+    if name=="TelevisionBlack"or name=="TestFlatPanel"then
+        part.Size=Vector3.new(12,8,2);part.AssemblyMass=4
+        local stand=addPart(toy,"UnweldedStand");stand.Size=Vector3.new(6,2,3);stand.CFrame=cf*CFrame.new(0,-5,2);stand.AssemblyMass=2
+    end
     if name=="FireworkSparkler"then
         local stick=addPart(toy,"Stick");stick.Size=Vector3.new(1,10,1);stick.CFrame=cf
     end

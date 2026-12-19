@@ -7236,8 +7236,8 @@ function Rig:followSlots(slots,dt)
         local part,att,target=slot.controlled,slot.attachment,slot.target
         if not(part and part.Parent and att and att.Parent and target and target.Parent)then continue end
         local owned=isOwner(part)
-        if slot.position and slot.position.Parent then slot.position.Enabled=not owned end
-        if slot.orientation and slot.orientation.Parent then slot.orientation.Enabled=not owned end
+        if slot.position and slot.position.Parent then slot.position.Enabled=not owned or self.keepPositionConstraints==true end
+        if slot.orientation and slot.orientation.Parent then slot.orientation.Enabled=not owned or self.keepPositionConstraints==true end
         if not owned then slot.lastGoal=nil;continue end
         local goal=slot.part.CFrame*target.CFrame*att.CFrame:Inverse()
         local previous=slot.lastGoal
@@ -12811,7 +12811,9 @@ local tab=Window:DrawTab({Name="Realistic Cat",Icon="cat"})
 local main=tab:AddSection({Name="Realistic Cat",Position="left"})
 local options=tab:AddSection({Name="Materials",Position="right"})
 local ctx=Rig.new("Realistic Cat",main);ctx.followOwnedSlots=true;ctx.needsPlot=true
+ctx.keepPositionConstraints=true
 local slots={}
+local holding={slots={},poses=setmetatable({},{__mode="k"}),byToy=setmetatable({},{__mode="k"})}
 local televisionOverride=""
 local base
 local function face(position,normal,tangent)
@@ -12950,12 +12952,117 @@ options:AddButton({Name="Detect cat television",Callback=function()
     local ok,result=pcall(televisionName);notify("Realistic Cat",ok and("Television toy: "..result)or tostring(result))
 end})
 ctx.prepareToy=function(toy)
-    for _,object in ipairs(toy:GetDescendants())do
-        if object:IsA("BasePart")then ctx:property(object,"CanCollide",false);ctx:property(object,"CanTouch",false);ctx:property(object,"Massless",true)
+    local pivot=toyRoot(toy)
+    assert(pivot,"Cat toy has no physical root.")
+    local pose={origin=pivot.CFrame,offsets={}}
+    holding.poses[toy]=pose
+    local function prepare(object)
+        if object.Name:find("FunalityCatHold",1,true)==1 then return end
+        if object:IsA("BasePart")then
+            pose.offsets[object]=pose.origin:ToObjectSpace(object.CFrame)
+            pose.dirty=true
+            ctx:property(object,"CanCollide",false);ctx:property(object,"CanTouch",false);ctx:property(object,"Massless",true)
         elseif object:IsA("BodyForce")or object:IsA("BodyThrust")then ctx:property(object,"Force",Vector3.zero)
         elseif object:IsA("BodyVelocity")or object:IsA("BodyPosition")then ctx:property(object,"MaxForce",Vector3.zero)
         elseif object:IsA("VectorForce")or object:IsA("LinearVelocity")or object:IsA("AngularVelocity")then ctx:property(object,"Enabled",false)end
     end
+    for _,object in ipairs(toy:GetDescendants())do prepare(object)end
+    ctx:listen(toy.DescendantAdded,prepare)
+end
+local function releaseHolds(slot)
+    if slot.toy then holding.byToy[slot.toy]=nil end
+    for i=#holding.slots,1,-1 do if holding.slots[i].ownerSlot==slot then table.remove(holding.slots,i)end end
+    for _,object in ipairs(slot.holdResources or{})do
+        object:Destroy()
+        local index=table.find(ctx.resources,object);if index then table.remove(ctx.resources,index)end
+    end
+    slot.holdResources={}
+end
+local function holdResource(slot,class,parent)
+    local object=ctx:resource(Instance.new(class))
+    object.Name="FunalityCatHold"..class
+    table.insert(slot.holdResources,object)
+    object.Parent=parent
+    return object
+end
+local function bindHolds(slot,gen)
+    local pose=holding.poses[slot.toy]
+    assert(pose,"Cat toy pose was not captured.")
+    pose.dirty=false;pose.binding=true
+    holding.byToy[slot.toy]=slot
+    local primary=slot.controlled.AssemblyRootPart or slot.controlled
+    local seen={}
+    for _,hold in ipairs(holding.slots)do if hold.ownerSlot==slot then seen[hold.assembly]=true end end
+    for piece in pairs(pose.offsets)do
+        local assembly=piece.AssemblyRootPart or piece
+        if not assembly.Parent or seen[assembly]then continue end
+        seen[assembly]=true
+        local hold
+        if assembly==primary then
+            hold={part=slot.part,controlled=slot.controlled,attachment=slot.attachment,target=slot.target,position=slot.position,orientation=slot.orientation}
+        else
+            local deadline=os.clock()+3
+            repeat
+                ctx:check(gen);askOwner(assembly,true)
+                if isOwner(assembly)then break end
+                task.wait(.1)
+            until os.clock()>deadline
+            assert(isOwner(assembly),"The server did not grant ownership of a Cat toy assembly.")
+            local att=holdResource(slot,"Attachment",assembly)
+            local target=holdResource(slot,"Attachment",slot.part)
+            target.CFrame=slot.target.CFrame*slot.attachment.CFrame:Inverse()*(pose.offsets[assembly]or pose.origin:ToObjectSpace(assembly.CFrame))
+            local ap=holdResource(slot,"AlignPosition",assembly)
+            ap.Mode=Enum.PositionAlignmentMode.TwoAttachment;ap.Attachment0=att;ap.Attachment1=target
+            ap.MaxForce=4000000;ap.MaxVelocity=120;ap.Responsiveness=200;ap.ApplyAtCenterOfMass=true
+            local ao=holdResource(slot,"AlignOrientation",assembly)
+            ao.Mode=Enum.OrientationAlignmentMode.TwoAttachment;ao.Attachment0=att;ao.Attachment1=target
+            ao.MaxTorque=4000000;ao.Responsiveness=200
+            hold={part=slot.part,controlled=assembly,attachment=att,target=target,position=ap,orientation=ao}
+        end
+        hold.position.RigidityEnabled=true;hold.position.Enabled=true
+        hold.orientation.RigidityEnabled=true;hold.orientation.Enabled=true
+        local gravityAttachment=holdResource(slot,"Attachment",assembly)
+        local gravity=holdResource(slot,"VectorForce",assembly)
+        gravity.Attachment0=gravityAttachment;gravity.RelativeTo=Enum.ActuatorRelativeTo.World
+        gravity.ApplyAtCenterOfMass=true;gravity.Enabled=true;gravity.Force=Vector3.new(0,assembly.AssemblyMass*Workspace.Gravity,0)
+        hold.gravity=gravity;hold.assembly=assembly;hold.ownerSlot=slot;hold.ownerTime=0
+        table.insert(holding.slots,hold)
+    end
+    pose.binding=false
+end
+local attach=ctx.attach
+ctx.attach=function(self,slot,name,gen,...)
+    releaseHolds(slot)
+    attach(self,slot,name,gen,...)
+    bindHolds(slot,gen)
+    self:followSlots(holding.slots,0)
+end
+local function keepFrozen(dt)
+    for toy,slot in pairs(holding.byToy)do
+        local pose=holding.poses[toy]
+        if pose and pose.dirty and not pose.binding then
+            pose.binding=true
+            local gen=ctx.generation
+            task.spawn(function()
+                local ok,err=pcall(function()ctx:check(gen);bindHolds(slot,gen)end)
+                if not ok and ctx:active(gen)then ctx:fail(err,gen)end
+            end)
+        end
+    end
+    for _,hold in ipairs(holding.slots)do
+        if not hold.assembly.Parent or not hold.gravity.Parent or not hold.position.Parent or not hold.orientation.Parent then
+            ctx:repairSlot(hold.ownerSlot)
+        else
+            hold.gravity.Force=Vector3.new(0,hold.assembly.AssemblyMass*Workspace.Gravity,0)
+            hold.ownerTime+=dt
+            if hold.ownerTime>=.15 then
+                hold.ownerTime=0
+                if not isOwner(hold.controlled)then askOwner(hold.controlled,true);hold.lostTime=(hold.lostTime or 0)+.15 else hold.lostTime=0 end
+                if(hold.lostTime or 0)>=2 then ctx:repairSlot(hold.ownerSlot)end
+            end
+        end
+    end
+    ctx:followSlots(holding.slots,dt)
 end
 local takeToy=ctx.takeToy
 ctx.takeToy=function(self,name,gen,...)
@@ -12968,7 +13075,7 @@ ctx.takeToy=function(self,name,gen,...)
     if not ok then error(toy,0)end
     return toy,part
 end
-ctx.onStop=function()table.clear(slots);base=nil;ctx.ready=false end
+ctx.onStop=function()table.clear(slots);table.clear(holding.slots);table.clear(holding.poses);table.clear(holding.byToy);base=nil;ctx.ready=false end
 ctx:bindToggle(main,function(gen)
     assert(#layout<=MAX_TOYS and #layout*TOY_POINTS<=HOUSE_POINTS-RESERVED_POINTS,"Cat layout exceeds the 585-point house budget.")
     local tv=televisionName() -- Resolve the actual place identifier before spawning anything.
@@ -12990,7 +13097,7 @@ ctx:bindToggle(main,function(gen)
         local slot={role=item.role,name=item.material=="tv"and tv or(item.material=="pallet"and"PalletLightBrown"or"LadderLightBrown"),part=newRigTarget(ctx,"FunalityRealisticCat "..item.role),building=true}
         slot.part.CFrame=base*item.frame;slot.part:SetAttribute("CatMaterial",item.material);table.insert(slots,slot)
     end
-    ctx:step(RunService.PreSimulation,function(dt)ctx:followSlots(slots,dt)end)
+    ctx:step(RunService.PreSimulation,keepFrozen)
     for i,slot in ipairs(slots)do
         ctx:statusText("building "..i.."/"..#slots)
         ctx:attach(slot,slot.name,gen,slot.name=="LadderLightBrown"and alignToyLength or alignToyPanel);slot.building=false

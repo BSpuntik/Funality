@@ -28,6 +28,45 @@ for _,entry in ipairs(ctx.toys)do
     assert(not toyRoot(entry.toy).CanCollide,"Realistic Cat can fling the player")
 end
 assert(counts.TelevisionBlack==90 and counts.PalletLightBrown==19 and counts.LadderLightBrown==6,"Wrong detailed cat materials")
+fireFrame(.05)
+local physicalFrames={}
+local assemblyCount=0
+for _,entry in ipairs(ctx.toys)do
+    for _,part in ipairs(entry.toy:GetDescendants())do
+        if part:IsA("BasePart")then
+            assemblyCount+=1;physicalFrames[part]=part.CFrame
+            local position=part:FindFirstChildWhichIsA("AlignPosition")
+            local orientation=part:FindFirstChildWhichIsA("AlignOrientation")
+            local gravity=part:FindFirstChild("FunalityCatHoldVectorForce")
+            assert(position and position.Enabled and position.RigidityEnabled and orientation and orientation.Enabled,"An owned Cat assembly has no active static constraints")
+            assert(gravity and gravity.Enabled and math.abs(gravity.Force.Y-part.AssemblyMass*world.Gravity)<.001,"An assembly has no gravity compensation")
+            assert(not part.Anchored,"Cat stabilization used local-only anchoring")
+        end
+    end
+end
+assert(assemblyCount==205,"Unwelded television stands were not included in static holding")
+do
+    local toy
+    for _,entry in ipairs(ctx.toys)do if entry.toy.Name=="TelevisionBlack"then toy=entry.toy;break end end
+    local late=Instance.new("Part");late.Name="LateTelevisionPiece";late.CFrame=toy.FixtureSpawnFrame*CFrame.new(4,-2,1);late.AssemblyMass=3;late.Parent=toy
+    fireFrame(.05);pump(80);fireFrame(.05)
+    local latePosition=late.CFrame
+    assert(late:FindFirstChildWhichIsA("AlignPosition")and late:FindFirstChild("FunalityCatHoldVectorForce"),"Late television assembly was left unheld")
+    late.ReceiveAge=.3
+    local requests=late.OwnerRequests or 0
+    for i=1,5 do fireFrame(.05)end
+    assert((late.OwnerRequests or 0)>requests and late.ReceiveAge==0,"Static subassembly ownership was not recovered")
+    assert((late.Position-latePosition.Position).Magnitude<.001,"Late assembly moved during ownership recovery")
+    physicalFrames[late]=late.CFrame
+end
+for part in pairs(physicalFrames)do
+    part.CFrame=part.CFrame*CFrame.new(0,-6,0)
+    part.AssemblyLinearVelocity=Vector3.new(0,-70,0);part.AssemblyAngularVelocity=Vector3.new(5,3,7)
+end
+fireFrame(.05)
+for part,frame in pairs(physicalFrames)do
+    assert((part.Position-frame.Position).Magnitude<.001 and part.AssemblyLinearVelocity.Magnitude<.001 and part.AssemblyAngularVelocity.Magnitude<.001,"A real toy assembly fell or rotated out of its static pose")
+end
 local frames,roles={},{ }
 local min,max=Vector3.new(1e6,1e6,1e6),Vector3.new(-1e6,-1e6,-1e6)
 for _,part in ipairs(world:GetChildren())do
@@ -44,9 +83,15 @@ assert(roles.ribcage==32 and roles.head==12 and roles.whisker==4 and roles.ear==
 root.CFrame=root.CFrame*CFrame.new(12,3,12)
 for i=1,20 do fireFrame(.05)end
 for part,frame in pairs(frames)do assert((part.Position-frame.Position).Magnitude<.001 and part.CFrame.LookVector:Dot(frame.LookVector)>.999,"Static cat animated or followed the player")end
+for part,frame in pairs(physicalFrames)do assert((part.Position-frame.Position).Magnitude<.001,"A physical assembly followed the moving player")end
 local removed=ctx.toys[1].toy
 removed:Destroy();fireFrame(.1);pump(500)
 assert(ctx.enabled and #ctx.toys==115,"Static cat could not repair a removed panel")
+local stand
+for _,entry in ipairs(ctx.toys)do stand=entry.toy:FindFirstChild("UnweldedStand");if stand then break end end
+assert(stand,"No standalone television assembly fixture")
+stand:Destroy();fireFrame(.1);pump(500)
+assert(ctx.enabled and #ctx.toys==115,"Missing TV subassembly did not repair its toy")
 disable("Realistic Cat")
 template.Name="TestFlatPanel";template:SetAttribute("DisplayName","Flatscreen Television")
 controls["Enable Realistic Cat"]:SetValue(true);pump(1500)
