@@ -9,6 +9,7 @@ local slots={}
 local holding={slots={},tokens=0,cursor=1,poses=setmetatable({},{__mode="k"}),byToy=setmetatable({},{__mode="k"})}
 local televisionOverride=""
 local base
+local motion={enabled=true,ready=false,ladderLength=22}
 local palletScale
 local function face(position,normal,tangent)
     normal=normal.Unit
@@ -71,34 +72,32 @@ local function shape()
             local pawZ=front and -20 or 13
             panel("paw","pallet",Vector3.new(x,3,pawZ),Vector3.yAxis)
             panel("toe","tv",Vector3.new(x,4.2,pawZ-3),Vector3.new(0,.95,-.2),Vector3.xAxis)
+            local foot=Vector3.new(x,3,pawZ)
+            local up=(Vector3.new(x,25,z)-foot).Unit
+            table.insert(parts,{role="leg bone",material="ladder",frame=segmentFrame(foot,foot+up*22,Vector3.xAxis)})
         end
-        panel("muzzle","pallet",Vector3.new(side*4,41,-42),Vector3.new(side*.2,.2,-1),Vector3.xAxis)
+        panel("muzzle","pallet",Vector3.new(side*4.5,42,-40.8),Vector3.new(side*.2,.2,-1),Vector3.xAxis)
+        panel("cheek","pallet",Vector3.new(side*8,42.5,-38.5),Vector3.new(side*.65,.1,-1),Vector3.yAxis)
         local eye=face(Vector3.new(side*6,47,-41.3),Vector3.new(side*.2,.1,-1),Vector3.xAxis)*CFrame.Angles(0,0,math.rad(side*78))
         table.insert(parts,{role="eye",material="tv",frame=eye})
         panel("brow","tv",Vector3.new(side*6.5,49,-38),Vector3.new(side*.2,.6,-1),Vector3.xAxis)
         for _,edge in ipairs({-1,1})do
-            local ear=face(Vector3.new(side*8.5+edge*1.5,54.5,-30),Vector3.new(0,0,-1),Vector3.xAxis)*CFrame.Angles(0,math.rad(edge*36),0)
+            local ear=face(Vector3.new(side*12+edge*.6,53.8,-30),Vector3.new(0,0,-1),Vector3.xAxis)*CFrame.Angles(0,math.rad(edge*36),0)
             table.insert(parts,{role="ear",material="pallet",frame=ear})
         end
         for _,whisker in ipairs({-1,1})do
-            local from=Vector3.new(side*7,42,-43)
-            local tip=Vector3.new(side*28,42+whisker*3,-45)
+            local from=Vector3.new(side*7,42,-41.7)
+            local tip=Vector3.new(side*28,42+whisker*3,-43)
             table.insert(parts,{role="whisker",material="ladder",frame=segmentFrame(from,tip,Vector3.yAxis)})
         end
     end
-    panel("nose","tv",Vector3.new(0,43,-46),Vector3.new(0,-.3,-1),Vector3.xAxis)
-    local tail={Vector3.new(0,28,20),Vector3.new(1.5,31,29.5),Vector3.new(5,38,36.5)}
-    for i=1,2 do
-        local from,to=tail[i],tail[i+1]
-        local axis=(to-from).Unit
-        local right=axis:Cross(Vector3.yAxis).Unit
-        local up=right:Cross(axis).Unit
-        for j=0,3 do
-            local angle=j*math.pi*.5
-            local normal=right*math.cos(angle)+up*math.sin(angle)
-            panel("tail coat","pallet",(from+to)*.5+normal*(3-(i-1)*.5),normal,axis)
-        end
-        if i==2 then panel("tail tip","pallet",to,axis,right)end
+    panel("nose","tv",Vector3.new(0,43,-42.5),Vector3.new(0,-.3,-1),Vector3.xAxis)
+    local tail=Vector3.new(0,28,20)
+    for i=1,3 do
+        local direction=Vector3.new(0,.65+(i-1)*.14,.75-(i-1)*.48).Unit
+        local tip=tail+direction*22
+        table.insert(parts,{role="tail",tailIndex=i,material="ladder",frame=segmentFrame(tail,tip,Vector3.xAxis)})
+        tail=tip
     end
     return parts
 end
@@ -163,8 +162,9 @@ function ctx:claim(part,gen)
 end
 local counts={pallet=0,ladder=0,tv=0}
 for _,item in ipairs(layout)do counts[item.material]+=1 end
-main:AddParagraph({Name="Static sculpture",Content=string.format("Static cat: %d pallets form a dense body, closed head, ears and tail; %d televisions detail the legs, paws and face; %d ladders form whiskers. Total %d toys, %d points; 15 reserved and 10 spare in a 600-point house. Panel spacing fits the measured pallet size. No animations; stays at its build location.",counts.pallet,counts.tv,counts.ladder,#layout,#layout*TOY_POINTS)})
+main:AddParagraph({Name="Cat build",Content=string.format("%d pallets form the body and rounded head; %d televisions detail the legs and face; %d ladders form the long tail, leg supports and whiskers. Total %d toys, %d house points; 15 reserved, 10 spare. Movement starts with the player inside the head. Space prepares a jump; C sits and wraps the tail.",counts.pallet,counts.tv,counts.ladder,#layout,#layout*TOY_POINTS)})
 options:AddTextbox({Name="Cat television toy name",Default="",Placeholder="TelevisionFlatscreen (default)",Finished=true,Callback=function(v)televisionOverride=tostring(v):match("^%s*(.-)%s*$")end})
+-- CAT_MOTION
 ctx.prepareToy=function(toy)
     local pivot=ctx:resolveToyRoot(toy)
     assert(pivot,"Cat toy has no physical root.")
@@ -260,6 +260,7 @@ ctx.attach=function(self,slot,name,gen,...)
     self:followSlots(holding.slots,0)
 end
 local function keepFrozen(dt)
+    motion:update(dt)
     for toy,slot in pairs(holding.byToy)do
         local pose=holding.poses[toy]
         if pose and pose.dirty and not pose.binding then
@@ -300,20 +301,23 @@ local takeToy=ctx.takeToy
 ctx.takeToy=function(self,name,gen,...)
     local root=characterRoot()
     local home=self.ready and root and root.CFrame
+    if home and motion.ready then motion.suspended=true end
     local character=LocalPlayer.Character
     local args=table.pack(...)
     local ok,toy,part=pcall(function()return takeToy(self,name,gen,table.unpack(args,1,args.n))end)
     if home and self:active(gen)and character==LocalPlayer.Character and root.Parent then root.CFrame=home;root.AssemblyLinearVelocity=Vector3.zero end
+    if self.generation==gen then motion.suspended=false end
     if not ok then error(toy,0)end
     return toy,part
 end
-ctx.onStop=function()table.clear(slots);table.clear(holding.slots);table.clear(holding.poses);table.clear(holding.byToy);holding.tokens=0;holding.cursor=1;base=nil;palletScale=nil;ctx.ready=false end
+ctx.onStop=function()motion:leave();table.clear(slots);table.clear(holding.slots);table.clear(holding.poses);table.clear(holding.byToy);holding.tokens=0;holding.cursor=1;base=nil;palletScale=nil;ctx.ready=false end
 ctx:bindToggle(main,function(gen)
     assert(#layout<=MAX_TOYS and #layout*TOY_POINTS<=HOUSE_POINTS-RESERVED_POINTS,"Cat layout exceeds the 585-point house budget.")
     local tv=televisionName() -- Resolve the actual place identifier before spawning anything.
     for _,other in ipairs(FunControllers)do
         if other.title=="Centipede"or other.title=="Spider Legs"or other.title=="Cat Mech"or other.title=="Control All"or other.title=="UFO"or other.title=="Mech Suit"then other:stop();other:sync(false)end
     end
+    if motion.enabled then ctx:ensureHouseBarrier(gen)end
     ctx:ensurePlot(gen)
     checkBudget(tv,ctx.plot)
     local root=characterRoot();assert(root,"Character is unavailable.")
@@ -326,15 +330,15 @@ ctx:bindToggle(main,function(gen)
     local _,yaw=root.CFrame:ToEulerAnglesYXZ()
     base=CFrame.new(root.Position.X,ground,root.Position.Z)*CFrame.Angles(0,yaw,0)
     for _,item in ipairs(layout)do
-        local slot={role=item.role,material=item.material,localFrame=item.frame,name=item.material=="tv"and tv or(item.material=="pallet"and"PalletLightBrown"or"LadderLightBrown"),part=newRigTarget(ctx,"FunalityRealisticCat "..item.role),building=true}
+        local slot={role=item.role,tailIndex=item.tailIndex,material=item.material,localFrame=item.frame,name=item.material=="tv"and tv or(item.material=="pallet"and"PalletLightBrown"or"LadderLightBrown"),part=newRigTarget(ctx,"FunalityRealisticCat "..item.role),building=true}
         slot.part.CFrame=base*item.frame;slot.part:SetAttribute("CatMaterial",item.material);table.insert(slots,slot)
     end
     ctx:step(RunService.PreSimulation,keepFrozen)
     for i,slot in ipairs(slots)do
         ctx:statusText("building "..i.."/"..#slots)
-        ctx:attach(slot,slot.name,gen,slot.name=="LadderLightBrown"and alignToyLength or alignCatPanel);slot.building=false
+        ctx:attach(slot,slot.name,gen,slot.name=="LadderLightBrown"and function(_,toy,part,attachment)alignToyLength(nil,toy,part,attachment);local _,size=toy:GetBoundingBox();motion.ladderLength=math.max(size.X,size.Y,size.Z)end or alignCatPanel);slot.building=false
     end
-    ctx.ready=true
+    ctx.ready=true;motion:enter(gen)
 end)
 end
 initializeRealisticCat()

@@ -1,0 +1,135 @@
+do
+local ctx=controller("Realistic Cat")
+local saved={hip=hum.HipHeight,speed=hum.WalkSpeed,power=hum.JumpPower,usePower=hum.UseJumpPower,floor=hum.FloorMaterial,getState=hum.GetState,changeState=hum.ChangeState,getEnabled=hum.GetStateEnabled,setEnabled=hum.SetStateEnabled}
+local state=Enum.HumanoidStateType.Running
+local jumpEnabled=true
+hum.GetState=function()return state end
+hum.ChangeState=function(_,value)state=value end
+hum.GetStateEnabled=function()return jumpEnabled end
+hum.SetStateEnabled=function(_,_,value)jumpEnabled=value end
+hum.FloorMaterial=Enum.Material.Concrete;hum.JumpPower=50;hum.UseJumpPower=true
+controls["Cat movement enabled"]:SetValue(true)
+local nativeHeight=root.Size.Y*.5+2
+local cat=enable("Realistic Cat")
+fireFrame(.05)
+local debug=world:FindFirstChild("FunalityCatMotionState")
+assert(debug and hum.HipHeight>30 and not hum.PlatformStand and not root.Anchored,"Cat controller did not use normal player movement at head height")
+assert(#cat.toys==115,"Animation changes exceeded the house toy budget")
+local function headAtPlayer()
+    local sum,count=Vector3.zero,0
+    for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityRealisticCat head"or part.Name=="FunalityRealisticCat head cap"then sum+=part.Position;count+=1 end end
+    assert(count==16 and(sum/count-root.Position).Magnitude<.001,"Player is outside the center of the Cat head")
+end
+local function parts(role)
+    local result={}
+    for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityRealisticCat "..role then table.insert(result,part)end end
+    return result
+end
+local bones,tails,ears=parts("leg bone"),parts("tail"),parts("ear")
+assert(#bones==4 and #tails==3 and #parts("cheek")==2,"Missing ladder leg supports, long tail or round cheeks")
+local function connectedAppendages()
+    for i=2,3 do
+        local a=tails[i-1].Position+tails[i-1].CFrame.LookVector*11
+        local b=tails[i].Position-tails[i].CFrame.LookVector*11
+        assert((a-b).Magnitude<.001,"Animated ladder tail disconnected between segments")
+    end
+    local paws=parts("paw")
+    for _,bone in ipairs(bones)do
+        local foot=bone.Position-bone.CFrame.LookVector*11
+        local connected=false
+        for _,paw in ipairs(paws)do if(foot-paw.Position).Magnitude<.001 then connected=true end end
+        assert(connected,"Ladder leg detached from its paw")
+    end
+    for _,entry in ipairs(cat.toys)do
+        local ap=entry.toy:FindFirstChild("AirflowFunPosition",true)
+        local a=ap.Attachment0.Parent.CFrame*ap.Attachment0.CFrame
+        local b=ap.Attachment1.Parent.CFrame*ap.Attachment1.CFrame
+        assert((a.Position-b.Position).Magnitude<.001,"A physical toy did not follow its animated target")
+    end
+end
+local leftMax,rightMin=-1e6,1e6
+for _,ear in ipairs(ears)do
+    local extent=math.abs(ear.CFrame.RightVector.X)*5.675+math.abs(ear.CFrame.UpVector.X)*.5+math.abs(ear.CFrame.LookVector.X)*5.675
+    if ear.Position.X<root.Position.X then leftMax=math.max(leftMax,ear.Position.X+extent)else rightMin=math.min(rightMin,ear.Position.X-extent)end
+end
+assert(rightMin-leftMax>2,"Cat ears touch or overlap")
+headAtPlayer()
+Window:SetVisible(false)
+hum.MoveDirection=Vector3.new(0,0,-1);root.AssemblyLinearVelocity=Vector3.new(0,0,-12)
+local raised,planted=false,false
+for i=1,24 do
+    root.CFrame=root.CFrame*CFrame.new(0,0,-.6)
+    fireFrame(.05);headAtPlayer()
+    local up,down=false,false
+    for _,paw in ipairs(parts("paw"))do if paw.Position.Y>3.5 then up=true elseif math.abs(paw.Position.Y-3)<.1 then down=true end end
+    raised=raised or up;planted=planted or(up and down)
+end
+assert(debug:GetAttribute("State")=="Walking"and raised and planted,"Calm four-beat walking does not alternate lifting feet")
+connectedAppendages()
+hum.MoveDirection=Vector3.zero;root.AssemblyLinearVelocity=Vector3.zero
+for i=1,20 do fireFrame(.05)end
+local oldTail=tails[3].Position
+for i=1,8 do fireFrame(.05)end
+assert((tails[3].Position-oldTail).Magnitude>1,"Raised tail does not sway")
+local standingTip=tails[3].Position+tails[3].CFrame.LookVector*11
+assert(standingTip.Y>50,"Standing ladder tail is not raised or is too short")
+local function nativeStep()
+    fireFrame(.05)
+    root.CFrame=CFrame.new(root.Position.X,nativeHeight+hum.HipHeight,root.Position.Z)*root.CFrame.Rotation
+end
+assert(carActions.FunalityCatSit.callback("FunalityCatSit",Enum.UserInputState.Begin)==Enum.ContextActionResult.Sink)
+for i=1,28 do nativeStep()end
+fireFrame(.05);headAtPlayer()
+assert(debug:GetAttribute("State")=="Sitting"and hum.WalkSpeed<.1,"C did not sit the Cat on its haunches: "..tostring(debug:GetAttribute("State")).." speed="..tostring(hum.WalkSpeed).." sit="..tostring(controls["Cat sit"].Value))
+local sittingTip=tails[3].Position+tails[3].CFrame.LookVector*11
+assert(sittingTip.Y<5 and sittingTip.Y<standingTip.Y-25,"Sitting did not tuck and wrap the tail")
+connectedAppendages()
+services.UserInputService.InputBegan:Fire({KeyCode=Enum.KeyCode.C,UserInputType=Enum.UserInputType.Keyboard},false)
+for i=1,28 do nativeStep()end
+assert(carActions.FunalityCatJump.callback("FunalityCatJump",Enum.UserInputState.Begin)==Enum.ContextActionResult.Sink)
+for i=1,3 do nativeStep()end
+assert(debug:GetAttribute("State")=="Preparing"and not hum.Jump and not jumpEnabled,"Jump skipped its crouched preparation")
+for i=1,4 do nativeStep()end
+assert(debug:GetAttribute("State")=="Airborne"and state==Enum.HumanoidStateType.Jumping,"Prepared jump did not trigger a real Humanoid jump")
+hum.FloorMaterial=Enum.Material.Air;root.AssemblyLinearVelocity=Vector3.new(0,35,0)
+root.CFrame=CFrame.new(root.Position.X,50,root.Position.Z)*root.CFrame.Rotation
+for i=1,3 do fireFrame(.05);headAtPlayer()end
+connectedAppendages()
+local beforeLanding=parts("paw")[1].Position.Y
+root.AssemblyLinearVelocity=Vector3.new(0,-20,0);fireFrame(.05)
+assert(parts("paw")[1].Position.Y<beforeLanding-3,"Descending Cat did not extend its front paws for landing")
+hum.FloorMaterial=Enum.Material.Concrete;state=Enum.HumanoidStateType.Running;root.AssemblyLinearVelocity=Vector3.zero
+for i=1,24 do nativeStep()end
+fireFrame(.05);headAtPlayer()
+assert(debug:GetAttribute("State")=="Idle"and hum.WalkSpeed>11,"Landing did not restore calm standing movement")
+local removed=cat.toys[1].toy
+local beforeRepair=root.CFrame
+removed:Destroy();fireFrame(.1);pump(500);fireFrame(.05)
+assert(cat.enabled and(root.Position-beforeRepair.Position).Magnitude<.01,"Moving Cat repair teleported the player away from its head")
+headAtPlayer()
+disable("Realistic Cat")
+assert(hum.HipHeight==saved.hip and hum.WalkSpeed==saved.speed and jumpEnabled and not hum.PlatformStand,"Cat stop did not restore native movement")
+assert(not carActions.FunalityCatJump and not carActions.FunalityCatSit,"Cat action bindings survived Stop")
+do
+    local service=services.ContextActionService
+    services.ContextActionService=nil
+    controls["Enable Realistic Cat"]:SetValue(true);pump(1500)
+    Window:SetVisible(false)
+    services.UserInputService.InputBegan:Fire({KeyCode=Enum.KeyCode.C},false)
+    for i=1,28 do nativeStep()end
+    local fallback=world:FindFirstChild("FunalityCatMotionState")
+    assert(fallback and fallback:GetAttribute("State")=="Sitting","Fallback keyboard controls did not sit the Cat")
+    controls["Cat movement enabled"]:SetValue(false)
+    controls["Cat movement enabled"]:SetValue(true)
+    services.UserInputService.InputBegan:Fire({KeyCode=Enum.KeyCode.C},false)
+    for i=1,28 do nativeStep()end
+    fallback=world:FindFirstChild("FunalityCatMotionState")
+    assert(fallback and fallback:GetAttribute("State")=="Sitting","Movement toggle leaked duplicate input listeners")
+    disable("Realistic Cat")
+    services.ContextActionService=service
+end
+hum.GetState=saved.getState;hum.ChangeState=saved.changeState;hum.GetStateEnabled=saved.getEnabled;hum.SetStateEnabled=saved.setEnabled
+hum.JumpPower=saved.power;hum.UseJumpPower=saved.usePower;hum.FloorMaterial=saved.floor
+controls["Cat movement enabled"]:SetValue(false)
+print("PASS: Cat player-in-head controller, separated ears, four ladder legs, long raised/sitting tail, calm walk, prepared native jump, landing, repair and movement restoration.")
+end

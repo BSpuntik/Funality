@@ -12,7 +12,9 @@ for(const name of plan.features){
  const core=['editor-gizmo','timeline','config-ui'].includes(name);
  const label=({'wings':'Wings','spider':'Spider Legs','centipede':'Centipede','mech':'Mech Suit','coconut':'Coconut Forms','control-all':'Control All','item-animate':'Item Animate','firework-editor':'Firework Editor','tail':'Tail','cat-mech':'Cat Mech','realistic-cat':'Realistic Cat','ufo':'UFO','saturn':'Saturn','config-ui':'Configs'})[name];
  if(label)payload+='\nif FunalityBoot then FunalityBoot:stage('+JSON.stringify(label)+')end\n';
- payload+=read('src/'+(core?'core':'features')+'/'+name+'.luau');
+ let feature=read('src/'+(core?'core':'features')+'/'+name+'.luau');
+ if(name==='realistic-cat')feature=feature.replace('-- CAT_MOTION',read('src/features/realistic-cat-motion.luau'));
+ payload+=feature;
 }
 payload+=read('src/core/finish.luau');
 if(payload.includes(']======]'))throw Error('Payload delimiter conflict');

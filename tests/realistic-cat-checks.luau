@@ -1,6 +1,8 @@
 do
 assert(tabs["Realistic Cat"],"Realistic Cat tab is missing")
 local ctx=controller("Realistic Cat")
+assert(controls["Cat movement enabled"].Value==true,"Cat movement is not enabled by default")
+controls["Cat movement enabled"]:SetValue(false)
 local originalRoot=root.CFrame
 local originalPlatform=hum.PlatformStand
 local houseFolder=plotItems:FindFirstChild(plot.Name)
@@ -28,7 +30,7 @@ for _,entry in ipairs(ctx.toys)do
     assert(entry.toy.SpawnedInPlot,"Realistic Cat spawned outside the house")
     assert(not toyRoot(entry.toy).CanCollide,"Realistic Cat can fling the player")
 end
-assert(counts.TelevisionFlatscreen==21 and counts.PalletLightBrown==90 and counts.LadderLightBrown==4,"Wrong detailed cat materials")
+assert(counts.TelevisionFlatscreen==21 and counts.PalletLightBrown==83 and counts.LadderLightBrown==11,"Wrong detailed cat materials")
 fireFrame(.05)
 local physicalFrames={}
 local assemblyCount=0
