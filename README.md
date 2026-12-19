@@ -51,6 +51,14 @@ The item editor saves JSON presets in `funality/animations` when filesystem APIs
 
 The branch loader resolves the current GitHub commit through the public API (with a unique request ID), then downloads the immutable SHA URL. This avoids stale raw branch bundles. It makes two requests per launch and reports API/network failures instead of silently falling back to an old version. Use a commit-pinned loader for a reproducible offline release URL. The loader itself can be referenced by an immutable commit URL while still resolving the latest application revision.
 
+## Realistic Cat
+
+A separate static cat sculpture built in an owned or free house from 226 Flatscreen Televisions, 49 PalletLightBrown pallets and eight LadderLightBrown ladders (283 toys). Its overlapping shell forms a rounded torso, shoulder blades/haunches, four legs and broad paws, a short muzzle, eye surrounds and recessed dark pupils, pointed ears, six whiskers and a raised curved tail. The model stays at its build location; it does not animate, follow the player or change character physics. All visible geometry comes from the requested game toys; invisible targets only control placement.
+
+The television identifier is discovered from visible ReplicatedStorage/Workspace toy models or TV ToyName/ToyId values, including a model's DisplayName attribute. No unverified identifier is hard-coded. If the catalog is hidden, spawn one Flatscreen Television first and use Retry, or set its exact spawn name in Materials. Detection runs before any construction so a missing television does not leave a partial model. Detect cat television checks without spawning toys. Removed pieces repair through the shared rig; Stop restores reused toys and deletes newly spawned pieces.
+
+The large fixed silhouette and exact catalog-name handling are checked offline, along with house spawning, material counts, collision handling, failed-build cleanup and Retry. Runtime asset dimensions, television stands and surface text can change the appearance, so the final look must be checked in Roblox. The existing animated Cat Mech remains separate.
+
 ## Centipede
 
 Enable Centipede directly builds the default Mini layout: 24 overlapping pallet sections at 3.5-stud spacing, one leg pair every two sections (12 pairs), two front antenna pairs and one rear pair, totaling 24 pallets and 30 ladders. It builds in a house, at height 8 and speed 80. There is no separate reference-build button. Saved custom configurations can override defaults.

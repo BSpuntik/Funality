@@ -459,6 +459,7 @@ function spawn:InvokeServer(name,cf)
     local toy=Instance.new("Model");toy.Name=name
     local part=addPart(toy,"SoundPart");part.CFrame=cf
     part.Size=name=="LadderLightBrown"and Vector3.new(2,22,1)or Vector3.new(11.35,1,11.35)
+    if name=="TelevisionBlack"or name=="TestFlatPanel"then part.Size=Vector3.new(12,8,2)end
     if name=="FireworkSparkler"then
         local stick=addPart(toy,"Stick");stick.Size=Vector3.new(1,10,1);stick.CFrame=cf
     end

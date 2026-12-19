@@ -532,6 +532,7 @@ Window:SetVisible(true)
 assert(not tabs["Car Suit"]and not controls["Enable Car Suit"],"Removed car remains in menu")
 ${fs.readFileSync("tests/animator-checks.luau","utf8")}
 ${fs.readFileSync("tests/centipede-checks.luau","utf8")}
+${fs.readFileSync("tests/realistic-cat-checks.luau","utf8")}
 local saturn=enable("Saturn")
 assert(#saturn.toys==42 and saturn.plot==plot and insidePlot(plot,root),"Saturn did not build 42 pallets in a house")
 fireFrame(.05)
