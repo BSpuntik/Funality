@@ -51,6 +51,16 @@ The item editor saves JSON presets in `funality/animations` when filesystem APIs
 
 The branch loader resolves the current GitHub commit through the public API (with a unique request ID), then downloads the immutable SHA URL. This avoids stale raw branch bundles. It makes two requests per launch and reports API/network failures instead of silently falling back to an old version. Use a commit-pinned loader for a reproducible offline release URL. The loader itself can be referenced by an immutable commit URL while still resolving the latest application revision.
 
+## Car Suit
+
+The new Car Suit is based on the supplied turquoise block-car reference, using the verified catalog item TetracubeI (four-cube rod, 5 SpacePoints) and TractorGreen (10 SpacePoints). It creates 66 rods plus one native tractor: 340 points, with an additional 15-point reserve in the 600-point house budget. Construction checks existing house toys before spawning and uses the existing house/barrier procedure.
+
+The body has 18 floor rods, 12 lower side rods, two window sills, eight hood rods, four trunk rods, six front and six rear rods, six roof rods and four sloped A/C pillars. Window and windscreen openings remain clear. Native rod length is measured on the first piece and sets the spacing without resizing the asset. The driver seat sits between the floor and raised roof. The build aligns native tractor contact parts just above the supporting ground before assembly instead of starting suspended in the air.
+
+The native tractor retains its collision parts, wheels, suspension, VehicleSeat and driving scripts. The body follows the seat before physics, including native pitch/roll; no hover/flight actuator is added to the tractor. Body toys are noncolliding and massless. Independent rod assemblies receive their own persistent position/orientation holds and gravity compensation, using captured original offsets so separate cubes do not drift from the rod. Ownership renewals are bounded to 12 requests per second. Auto board defaults on; Board Car Suit retries seating, Exit Car Suit leaves the body built, and Car tractor speed changes native VehicleSeat.MaxSpeed. Close the menu for the game's ordinary driving controls. Stop restores modified native settings and cleans up created toys/constraints. Car Suit is mutually exclusive with the other character/vehicle rigs.
+
+Offline fixtures cover measured rod sizing, volumetric floor/roof/pillars, house preflight, ground placement, native tractor collisions and absence of flight constraints, automatic boarding/reboarding, body following on translation/turn/tilt, unwelded cube holds, exit persistence, Stop and failed-spawn retry. Actual asset dimensions, native tractor traction and visual similarity still require live Roblox checking.
+
 ## Visual
 
 The Visual tab contains three independent local effects. They do not spawn toys, change ownership or alter collision/physics. All controls persist through the existing configuration system; enabling saved effects remains opt-in when loading a config.

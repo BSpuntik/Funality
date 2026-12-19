@@ -1,0 +1,82 @@
+do
+local before=root.CFrame
+local car=controller("Car Suit")
+local folder=plotItems:FindFirstChild(plot.Name)
+local occupied={}
+for i=1,51 do local toy=Instance.new("Model",folder);toy.Name="OccupiedCarHouse"..i;Instance.new("Part",toy);table.insert(occupied,toy)end
+local startSpawns=spawnCalls
+controls["Enable Car Suit"]:SetValue(true);pump(80)
+assert(not car.enabled and spawnCalls==startSpawns,"Car Suit did not check the 600-point house budget before spawning")
+for _,toy in ipairs(occupied)do toy:Destroy()end
+controls["Retry Car Suit"]:Click();pump(1000)
+assert(car.enabled and car.ready and #car.toys==67,"Car Suit did not build 66 TetracubeI rods and a tractor")
+local tractor,seat,count
+count=0
+for _,entry in ipairs(car.toys)do
+    assert(entry.toy.SpawnedInPlot,"Car Suit toy was built outside the house")
+    if entry.toy.Name=="TractorGreen"then tractor=entry.toy;seat=tractor:FindFirstChildWhichIsA("VehicleSeat",true)else
+        assert(entry.toy.Name=="TetracubeI","Car Suit used an unrequested hull material")
+        count+=1
+        for _,part in ipairs(entry.toy:GetDescendants())do if part:IsA("BasePart")then assert(not part.CanCollide and not part.CanTouch and not part.Anchored,"Car hull can collide with or fling the tractor")end end
+    end
+end
+assert(count==66 and count*5+10==340,"Wrong reference Car Suit material budget")
+assert(seat and hum.SeatPart==seat and seat.Occupant==hum,"Auto board did not seat the player inside the native tractor")
+local wheel=tractor:FindFirstChild("NativeWheel1")
+assert(wheel and math.abs(wheel.Position.Y-wheel.Size.Y*.5-.15)<.001,"Car Suit did not place the tractor wheels on supporting ground")
+assert(seat.MaxSpeed==30 and not seat.Anchored,"Native tractor drive was replaced or frozen")
+for _,part in ipairs(tractor:GetDescendants())do if part:IsA("BasePart")then assert(part.CanCollide and not part.Anchored,"Car Suit disabled the tractor's native ground contact")end end
+assert(not tractor:FindFirstChildWhichIsA("AlignPosition",true)and not tractor:FindFirstChildWhichIsA("AlignOrientation",true),"Car Suit installed hover/flight constraints on the tractor")
+local function targets(role)
+    local list={};for _,part in ipairs(world:GetChildren())do if part.Name=="FunalityCar "..role then table.insert(list,part)end end
+    return list
+end
+assert(#targets("floor")==18 and #targets("roof")==6 and #targets("A pillar")==2 and #targets("C pillar")==2,"Car Suit is missing floor, roof or window pillars")
+fireFrame(.05)
+local minY,maxY,minZ,maxZ=1e6,-1e6,1e6,-1e6
+for _,part in ipairs(world:GetChildren())do if part.Name:sub(1,12)=="FunalityCar "then
+    local p=seat.CFrame:PointToObjectSpace(part.Position)
+    minY=math.min(minY,p.Y);maxY=math.max(maxY,p.Y);minZ=math.min(minZ,p.Z);maxZ=math.max(maxZ,p.Z)
+end end
+assert(maxY-minY>=8.9 and maxZ-minZ>=24,"Car body is flat, unscaled or missing its front/rear")
+local roof=targets("roof")[1]
+assert(seat.CFrame:PointToObjectSpace(roof.Position).Y>5,"Driver cabin roof is not above the tractor seat")
+local floor=targets("floor")[1]
+assert(seat.CFrame:PointToObjectSpace(floor.Position).Y< -3,"Driver seat is not inside the floor/roof envelope")
+local offsets={}
+for _,role in ipairs({"hood","roof","side","A pillar"})do for _,part in ipairs(targets(role))do offsets[part]=seat.CFrame:ToObjectSpace(part.CFrame)end end
+tractor:PivotTo(tractor:GetPivot()*CFrame.new(12,2,-7)*CFrame.Angles(0,.8,.08))
+fireFrame(.05)
+for part,offset in pairs(offsets)do local goal=seat.CFrame*offset;assert((part.Position-goal.Position).Magnitude<.001 and part.CFrame.LookVector:Dot(goal.LookVector)>.999,"Body detached or lagged behind native tractor movement")end
+for _,entry in ipairs(car.toys)do if entry.toy.Name=="TetracubeI"then
+    for _,part in ipairs(entry.toy:GetDescendants())do if part:IsA("BasePart")then
+        local ap=part:FindFirstChildWhichIsA("AlignPosition")
+        local gravity=part:FindFirstChild("FunalityCarHoldVectorForce")
+        assert(ap and ap.Enabled and gravity and gravity.Enabled,"A separate Tetracube assembly has no persistent hold")
+        local from=ap.Attachment0.Parent.CFrame*ap.Attachment0.CFrame
+        local to=ap.Attachment1.Parent.CFrame*ap.Attachment1.CFrame
+        assert((from.Position-to.Position).Magnitude<.001,"An unwelded Tetracube cube fell away from its bar")
+    end end
+end end
+controls["Car tractor speed"]:SetValue(45);assert(seat.MaxSpeed==45,"Native tractor speed setting did not update")
+local stableSpawns=spawnCalls
+controls["Exit Car Suit"]:Click();hum.SeatPart=nil;seat.Occupant=nil
+fireFrame(.05)
+assert(car.enabled and #car.toys==67,"Exiting tractor destroyed the car body")
+controls["Board Car Suit"]:Click();pump(50)
+assert(hum.SeatPart==seat,"Car Suit could not be reboarded")
+for i=1,40 do fireFrame(.05);pump(1)end
+assert(spawnCalls==stableSpawns,"Car Suit movement unnecessarily respawned body toys")
+controls["Stop Car Suit"]:Click();pump(50)
+hum.SeatPart=nil;seat.Occupant=nil;hum.Sit=false;hum.Jump=false
+assert(not car.enabled and #car.resources==0 and #car.connections==0 and toyCount()==0,"Stopping Car Suit leaked toys or constraints")
+spawnFault="throw";controls["Enable Car Suit"]:SetValue(true);pump(100)
+assert(not car.enabled and not car.working and toyCount()==0,"Rejected Car Suit spawn leaked the build")
+spawnFault=nil;controls["Retry Car Suit"]:Click();pump(1000)
+assert(car.enabled and car.ready and #car.toys==67,"Car Suit could not retry after a rejected spawn")
+controls["Stop Car Suit"]:Click();pump(50)
+hum.SeatPart=nil;hum.Sit=false;hum.Jump=false
+controls["Car tractor speed"]:SetValue(30)
+root.CFrame=before
+print("PASS: Reference Car Suit 66-rod volumetric hull, measured sizing, 340-point budget, native tractor collisions/drive, auto boarding/reboarding, independent cube holds, exit persistence, Stop and failed-build retry.")
+end
