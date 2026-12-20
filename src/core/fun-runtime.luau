@@ -182,6 +182,10 @@ function Rig:start(builder)
         self:sync(true)
         return
     end
+    local carry=SharedState.HandCarry
+    if carry and carry~=self and(self.title=="Spider Legs"or self.title=="Centipede"or self.title=="Control All"or self.title=="UFO"or self.title=="Realistic Cat"or self.title=="Mech Suit")then
+        carry:releaseCarry()
+    end
     self:stop()
     self.enabled=true
     self.working=true

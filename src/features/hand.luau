@@ -8,7 +8,7 @@ local ctx=Rig.new("Hand",main);ctx.followOwnedSlots=true;ctx.keepPositionConstra
 local input=game:GetService("UserInputService")
 local mode="Mini"
 local distance,height=22,8
-local ladderLength,palletSize=22,11.35
+local ladderLength,palletSize,palletThickness=22,11.35,1
 local slots,fingers={},{}
 local names={"Thumb","Index","Middle","Ring","Little"}
 local binds={"One","Two","Three","Four","Five"}
@@ -23,6 +23,88 @@ local animation="Manual"
 local animationTime=0
 local animationFrame=CFrame.new()
 local applyingPose=false
+local carry,controlToggle
+local controlSync=false
+local carryHeight=8
+local lastBasis,releaseBasis,releaseTime
+local function airborne(hum)
+    local ok,state=pcall(function()return hum:GetState()end)
+    return hum.FloorMaterial==Enum.Material.Air or(ok and(state==Enum.HumanoidStateType.Jumping or state==Enum.HumanoidStateType.Freefall))
+end
+local function ease(t)t=math.clamp(t,0,1);return t*t*(3-2*t)end
+local function syncControl(value)
+    controlSync=true
+    if controlToggle then controlToggle:SetValue(value)end
+    controlSync=false
+end
+function ctx:releaseCarry()
+    local previous=carry;carry=nil
+    if SharedState.HandCarry==self then SharedState.HandCarry=nil end
+    syncControl(false)
+    if not previous then return end
+    local hum,root=previous.hum,previous.root
+    -- Restore only our own height lease. Never lower a replacement character
+    -- or overwrite a controller that has already changed HipHeight.
+    if hum.Parent and hum.HipHeight==previous.appliedHeight then
+        if root.Parent and LocalPlayer.Character==previous.character and hum.Health>0 and not airborne(hum)then
+            root.CFrame=CFrame.new(root.Position-Vector3.new(0,previous.lift,0))*root.CFrame.Rotation
+        end
+        hum.HipHeight=previous.originalHeight
+    end
+    local saved=self.properties[hum]
+    if saved then saved.HipHeight=nil end
+    releaseBasis=lastBasis;releaseTime=0
+end
+local function enterCarry()
+    assert(ctx.ready and ctx.enabled,"Enable Hand and wait for the build before turning on Control.")
+    for _,other in ipairs(FunControllers)do
+        if other~=ctx and(other.title=="Spider Legs"or other.title=="Centipede"or other.title=="Control All"or other.title=="UFO"or other.title=="Realistic Cat"or other.title=="Mech Suit")and(other.enabled or other.working)then other:stop();other:sync(false)end
+    end
+    local character=LocalPlayer.Character
+    local root=characterRoot()
+    local hum=character and character:FindFirstChildOfClass("Humanoid")
+    assert(root and hum and hum.Health>0,"Character is unavailable for Hand Control.")
+    assert(not root.Anchored and not hum.PlatformStand and not hum.SeatPart,"Leave the seat or other movement editor before Hand Control.")
+    local leg=character:FindFirstChild("Left Leg")
+    carry={character=character,root=root,hum=hum,originalHeight=hum.HipHeight,appliedHeight=hum.HipHeight,lift=0,
+        footOffset=root.Size.Y*.5+(leg and leg.Size.Y or 2),time=0,airTime=0,open=0,height=carryHeight,
+        wasAir=airborne(hum),pickup=lastBasis}
+    SharedState.HandCarry=ctx;releaseBasis=nil
+end
+local function carryFrame(dt)
+    local c=carry
+    local root,hum=c.root,c.hum
+    if LocalPlayer.Character~=c.character or not root.Parent or not hum.Parent or hum.Health<=0 or root.Anchored or hum.PlatformStand or hum.SeatPart or hum.HipHeight~=c.appliedHeight then
+        ctx:releaseCarry();return nil
+    end
+    c.time+=dt
+    local air=airborne(hum)
+    c.height+=(carryHeight-c.height)*(1-math.exp(-12*dt))
+    -- Slide beneath the feet before raising the avatar, rather than lifting
+    -- it while the palm is still behind its back.
+    local lift=c.height*ease((c.time-.28)/.5)
+    local delta=lift-c.lift;c.lift=lift
+    c.appliedHeight=c.originalHeight+lift;ctx:property(hum,"HipHeight",c.appliedHeight)
+    -- The avatar remains the native walking/jumping controller. Only pickup
+    -- height changes translate it; the toy palm cannot collide or fling it.
+    if math.abs(delta)>.00001 then root.CFrame=CFrame.new(root.Position+Vector3.new(0,delta,0))*root.CFrame.Rotation end
+    local feetY=root.Position.Y-c.footOffset-palletThickness*.5-.08
+    if not c.groundY then c.groundY=feetY end
+    if air and not c.wasAir then c.airTime=0 end
+    c.airTime=air and(c.airTime+dt)or 0
+    local throw=air and math.sin(math.clamp(c.airTime/.4,0,1)*math.pi)or 0
+    local wantedY=feetY
+    if air then wantedY=math.clamp(c.groundY+throw*2.2,feetY-12,feetY)else c.groundY=feetY end
+    c.palmY=c.palmY and(c.palmY+(wantedY-c.palmY)*(1-math.exp(-18*dt)))or wantedY
+    c.open+=((air and .9 or 0)-c.open)*(1-math.exp(-14*dt))
+    c.wasAir=air
+    local heading=Vector3.new(root.CFrame.LookVector.X,0,root.CFrame.LookVector.Z)
+    if heading.Magnitude<.001 then heading=Vector3.new(0,0,-1)end
+    local targetRotation=CFrame.lookAt(Vector3.zero,heading.Unit)
+    c.rotation=c.rotation and c.rotation:Lerp(targetRotation,1-math.exp(-9*dt))or targetRotation
+    local frame=CFrame.new(root.Position.X,c.palmY,root.Position.Z)*c.rotation*CFrame.Angles(math.rad(90-throw*10),0,0)
+    return c.pickup and c.pickup:Lerp(frame,ease(c.time/.28))or frame
+end
 local function keyName(v)return typeof(v)=="EnumItem"and v.Name or tostring(v):gsub("^Enum%.KeyCode%.","")end
 local function applyPose(name,values)
     animation=name;animationTime=0;applyingPose=true
@@ -44,9 +126,18 @@ local function update(dt)
         wanted=CFrame.Angles(math.rad(-25),0,0)*CFrame.Angles(0,0,math.rad(42))
     end
     animationFrame=animationFrame:Lerp(wanted,1-math.exp(-10*dt))
-    local basis=CFrame.new(root.Position)*rotation*CFrame.new(0,height,distance)*CFrame.Angles(math.rad(25),0,0)*animationFrame
+    local basis=carry and carryFrame(dt)
+    if not basis then
+        basis=CFrame.new(root.Position)*rotation*CFrame.new(0,height,distance)*CFrame.Angles(math.rad(25),0,0)*animationFrame
+        if releaseBasis then
+            releaseTime+=dt;basis=releaseBasis:Lerp(basis,ease(releaseTime/.45))
+            if releaseTime>=.45 then releaseBasis=nil end
+        end
+    end
+    lastBasis=basis
     for i,finger in ipairs(fingers)do
-        finger.current+=(finger.target-finger.current)*(1-math.exp(-12*dt))
+        local target=finger.target*(carry and(1-carry.open)or 1)
+        finger.current+=(target-finger.current)*(1-math.exp(-12*dt))
         local base
         if i==1 then base=CFrame.new(width*.48,-palmHeight*.2,0)*CFrame.Angles(0,0,math.rad(splay[i]))*CFrame.Angles(0,math.rad(25),0)
         else base=CFrame.new((3.5-i)*width*.29,palmHeight*.46,0)*CFrame.Angles(0,0,math.rad(splay[i]))end
@@ -80,7 +171,7 @@ end
 local function align(slot,toy,part,attachment)
     if slot.palm then
         alignToyPanel(slot,toy,part,attachment)
-        local _,size=toy:GetBoundingBox();local dims={size.X,size.Y,size.Z};table.sort(dims);palletSize=dims[2]
+        local _,size=toy:GetBoundingBox();local dims={size.X,size.Y,size.Z};table.sort(dims);palletSize=dims[2];palletThickness=dims[1]
     else
         local bounds,size=toy:GetBoundingBox()
         local axes={bounds.RightVector*size.X,bounds.UpVector*size.Y,bounds.LookVector*size.Z}
@@ -97,6 +188,7 @@ local function align(slot,toy,part,attachment)
 end
 function ctx:toyCost(name)return(name=="LadderLightBrown"or name=="PalletLightBrown")and 5 or nil end
 ctx.onStop=function()
+    ctx:releaseCarry();lastBasis=nil;releaseBasis=nil
     table.clear(slots);table.clear(fingers);rotation=nil;ctx.ready=false;tokens=0;cursor=0;animationFrame=CFrame.new();animationTime=0
 end
 ctx:bindToggle(main,function(gen)
@@ -132,6 +224,15 @@ settings:AddDropdown({Name="Hand mode",Values={"Mini","Big"},Default="Mini",Mult
 end})
 sectionSlider(settings,"Hand distance",5,120,22,function(v)distance=v end,1)
 sectionSlider(settings,"Hand height",-30,100,8,function(v)height=v end,1)
+controlToggle=settings:AddToggle({Name="Control",Default=false,Persist=false,Callback=function(v)
+    if controlSync then return end
+    if not v then ctx:releaseCarry();return end
+    if carry then return end
+    local ok,err=pcall(enterCarry)
+    if not ok then ctx:releaseCarry();notify("Hand",tostring(err))end
+end})
+sectionSlider(settings,"Control height",2,40,8,function(v)carryHeight=v end,1)
+settings:AddParagraph({Name="Control movement",Content="Build Hand, then turn on Control. The palm picks you up and stays under your feet while WASD/mobile movement and normal jumping remain active. Jumping gives the wrist an upward stroke and opens the fingers, then catches you on landing. Control height sets the lift above normal walking height; Hand distance/height position the hand when Control is off. Other movement rigs end Control. Off/Stop restores your original character height. Finger poses remain editable; automatic wrist gestures resume after leaving Control."})
 for i,name in ipairs(names)do
     sliders[i]=sectionSlider(pose,name.." curl",0,100,rest[i],function(v)curls[i]=v;if fingers[i]then fingers[i].target=v/100 end;if not applyingPose then animation="Manual"end end,1)
     pose:AddKeybind({Name=name.." key",Default=binds[i],Callback=function(v)binds[i]=keyName(v)end})
