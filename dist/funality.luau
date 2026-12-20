@@ -14219,7 +14219,7 @@ local main=tab:AddSection({Name="Sparker Text",Position="left"})
 local placement=tab:AddSection({Name="Target and placement",Position="left"})
 local settings=tab:AddSection({Name="Writing",Position="right"})
 local appearance=tab:AddSection({Name="Extra local trail",Position="right"})
-local ctx=Rig.new("Sparker Text",main);ctx.followOwnedSlots=true;ctx.keepPositionConstraints=true;ctx.inventoryMode="outside"
+local ctx=Rig.new("Sparker Text",main);ctx.followOwnedSlots=true;ctx.keepPositionConstraints=true;ctx.needsPlot=true
 local text="привет"
 local size,speed,height=12,90,28
 local spacing,lineGap,penLift=.25,.5,.5
@@ -14238,6 +14238,69 @@ local anchor,frozenAnchor,homeState
 local tokens,cursor,labelTime=0,0,0
 local textBox,modeControl,playerControl
 local progress=main:AddLabel("Ready to write")
+local capacityLabel=main:AddLabel("House: 600 points, 15 reserved; sparkler: 20 points")
+local frozenRoot,lastSpawnAt
+-- Costs from the user-provided game catalog; all other listed toys cost five.
+-- Explicit native SpacePoints metadata takes precedence when present.
+local houseCosts={}
+for cost,names in pairs({
+    [10]="BallBasketball BallMagicLight BombBalloon BombDarkMatter BombMissile CounterSink FactoryLight FanElectricLittle FireExtinguisher FireworkMissile FlagUnitedStatesOfAmerica FlyingToyHelicopter FlyingToyPlane FlyingToyUfo FridgeBlack FutureAngularDesk JapaneseLantern LightLampDeskLampBent LightLampGray MineralCrystalPink NpcRobloxianMascot PlantPottedTreeChristmas PoopPile PoopPileSparkle PresentBig PresentSmall RollerGrayPurple Snowflake SpookyCandle1 SpookyCandle3 SpookyCandle5 SpotlightBlue SpotlightCyan SpotlightCyanBlue SpotlightCyanGreen SpotlightGreen SpotlightMagenta SpotlightMagentaBlue SpotlightMagentaRed SpotlightRed SpotlightWhite SpotlightYellow SpotlightYellowGreen SpotlightYellowRed SprayCanWD TeapotUtah ToyAnimalBear ToyAnimalDuck ToyAnimalFrog ToyAnimalTiger ToyAnimalUnicorn TractorGreen TractorOrange TractorRed YouDecoy YouFigurine",
+    [15]="BubbleBlower MidiMaker PetSnowman PetTurkeyLeg PlayhouseGingerbread YouLittle",
+    [20]="Campfire FireworkSparkler FloatingIsland",
+    [25]="CreatureBlobman CreatureRobot DiscoColorBall FireworkSmokeBomb JukeboxBlue JukeboxOrange",
+})do for name in names:gmatch("%S+")do houseCosts[name]=cost end end
+local function houseFolder()
+    local items=Workspace:FindFirstChild("PlotItems")
+    return ctx.plot and items and items:FindFirstChild(ctx.plot.Name)
+end
+function ctx:inventoryFolders()
+    local folder=houseFolder();return folder and{folder}or{}
+end
+local function houseBudget()
+    local folder=houseFolder();assert(folder,"Your house toy inventory is unavailable.")
+    local used,reusable=15,0
+    for _,toy in ipairs(folder:GetChildren())do if toy:IsA("Model")or toy:IsA("BasePart")then
+        local value=tonumber(toy:GetAttribute("SpacePoints"))
+        local counter=toy:FindFirstChild("SpacePoints")
+        if not value and counter and(counter:IsA("IntValue")or counter:IsA("NumberValue"))then value=tonumber(counter.Value)end
+        if not value or value~=value or value<0 or value>600 then value=houseCosts[toy.Name]or 5 end
+        used+=value
+        if toy.Name=="FireworkSparkler"and not ToyUse[toy]and toy:GetAttribute("Connected1")~=true and not toy:GetAttribute("AirflowPendingDelete")then
+            local part=ctx:toyPart(toy);if part and not part.Anchored then reusable+=1 end
+        end
+    end end
+    local free=math.max(0,600-used)
+    capacityLabel:Edit(string.format("House: %d / 600 points | %d free | %d reusable writers",used,free,reusable))
+    return free,reusable
+end
+-- The normal player's 100-point counter is unrelated to house inventory.
+function ctx:waitToyCapacity(_,gen)
+    local deadline=os.clock()+3
+    local free=houseBudget()
+    while free<20 and os.clock()<deadline do self:check(gen);task.wait(.1);free=houseBudget()end
+    self:check(gen);assert(free>=20,"House is full: one new sparkler needs 20 free house points (600 total, 15 reserved).")
+end
+local function fitHouseWriters()
+    local free,reusable=houseBudget()
+    local count=math.min(wanted,math.floor(free/20)+reusable)
+    assert(count>=1,"House is full: one new sparkler needs 20 free house points (600 total, 15 reserved).")
+    if count<wanted then notify("Sparker Text",string.format("House has %d free points: using %d of %d writers.",free,count,wanted))end
+    return count
+end
+local function freezeSpawnRoot()
+    if frozenRoot then return end
+    frozenRoot=characterRoot();assert(frozenRoot,"Character is unavailable.")
+    ctx:property(frozenRoot,"Anchored",true)
+end
+local function unfreezeSpawnRoot()
+    local root=frozenRoot;frozenRoot=nil
+    local saved=root and ctx.properties[root]
+    local entry=saved and saved.Anchored
+    if entry then
+        if root.Parent and root.Anchored==entry.value then root.Anchored=entry.old end
+        saved.Anchored=nil;if not next(saved)then ctx.properties[root]=nil end
+    end
+end
 local function describe()
     progress:Edit(string.format("%d characters | %d lines | %.1f x %.1f studs | %d writers",layout.characters,layout.lines,layout.width*size,layout.height*size,#slots))
 end
@@ -14273,17 +14336,23 @@ local function restoreHome(gen)
     homeState=nil;ctx.suspended=false
     if gen then task.wait(.2);ctx:check(gen)end
 end
--- Repairs use the same outside inventory as the initial build, then return to
--- the house before following resumes. The anchor stays still during the trip.
+-- Every initial/replacement toy comes from the owned house. Repairs suspend
+-- following, visit that house, and restore the caller's position afterward.
 local takeToy=ctx.takeToy
-function ctx:takeToy(name,gen,...)
-    local inPlot=LocalPlayer:FindFirstChild("InPlot")
-    if self.working or not inPlot or not inPlot.Value then return takeToy(self,name,gen,...)end
+function ctx:takeToy(name,gen,fresh,_,skipClaim)
     local root=characterRoot();assert(root,"Character is unavailable.")
-    homeState={root=root,character=LocalPlayer.Character,frame=root.CFrame};self.suspended=true
-    local args=table.pack(...)
-    local ok,toy,part=pcall(function()self:leavePlot(gen);return takeToy(self,name,gen,table.unpack(args,1,args.n))end)
-    if self:active(gen)then restoreHome(gen)end
+    local repair=not self.working
+    if repair then homeState={root=root,character=LocalPlayer.Character,frame=root.CFrame};self.suspended=true end
+    local ok,toy,part=pcall(function()
+        self:ensurePlot(gen);freezeSpawnRoot()
+        if lastSpawnAt then local waitFor=.5-(os.clock()-lastSpawnAt);if waitFor>0 then task.wait(waitFor);self:check(gen)end end
+        local inPlot=LocalPlayer:FindFirstChild("InPlot")
+        assert(insidePlot(self.plot,root)and(not inPlot or inPlot.Value),"House entry was lost before spawning a writer. Retry Sparker Text.")
+        local spawnFrame=self.plot.PlotArea.CFrame*CFrame.new(0,-5,0)
+        local result,physical=takeToy(self,name,gen,fresh,spawnFrame,skipClaim)
+        lastSpawnAt=os.clock();return result,physical
+    end)
+    if repair and self:active(gen)then unfreezeSpawnRoot();restoreHome(gen)end
     if not ok then error(toy,0)end
     return toy,part
 end
@@ -14375,7 +14444,7 @@ local function update(dt)
     end
 end
 ctx.onStop=function()
-    restoreHome();ctx.ready=false;ctx.suspended=false
+    unfreezeSpawnRoot();restoreHome();ctx.ready=false;ctx.suspended=false;lastSpawnAt=nil
     table.clear(slots);table.clear(routes);anchor=nil;tokens=0;cursor=0;finished=false;travel=0;waiting=0
 end
 ctx:bindToggle(main,function(gen)
@@ -14384,17 +14453,17 @@ ctx:bindToggle(main,function(gen)
     for _,other in ipairs(FunControllers)do
         if other.title=="Spider Legs"or other.title=="Centipede"or other.title=="Control All"or other.title=="Realistic Cat"or other.title=="UFO"then other:stop();other:sync(false)end
     end
-    ctx:ensurePlot(gen)
+    ctx:ensureHouseBarrier(gen);ctx:ensurePlot(gen)
     local root=characterRoot();assert(root,"Character is unavailable.")
-    homeState={root=root,character=LocalPlayer.Character,frame=root.CFrame};ctx.suspended=true
-    ctx:leavePlot(gen)
-    local count=ctx:fitToyCount("FireworkSparkler",wanted,1)
+    ctx.suspended=true;freezeSpawnRoot()
+    local count=fitHouseWriters()
     for i=1,count do table.insert(slots,{part=newRigTarget(ctx,"FunalitySparkerText "..i),building=true})end
     replan();update(0);ctx:step(RunService.PreSimulation,update)
     for i,slot in ipairs(slots)do
         ctx:statusText("building writer "..i.."/"..count);ctx:attach(slot,"FireworkSparkler",gen,align);slot.building=false
     end
-    restoreHome(gen);anchor=mode=="Frozen"and frozenAnchor or capture(rootForMode()or characterRoot());ctx.ready=true;update(0)
+    unfreezeSpawnRoot();ctx.suspended=false;houseBudget()
+    anchor=mode=="Frozen"and frozenAnchor or capture(rootForMode()or characterRoot());ctx.ready=true;update(0)
 end)
 textBox=main:AddTextbox({Name="Sparker text",Default=text,Placeholder="English / Russian text",Finished=true,Callback=function(v)
     if v==text then return end
@@ -14431,7 +14500,7 @@ Config:registerExtra("sparker-text-target",{
 })
 sectionSlider(settings,"Sparker letter size",2,40,12,function(v)size=v;describe()end,1)
 sectionSlider(settings,"Sparker writing speed",5,250,90,function(v)speed=v end)
-sectionSlider(settings,"Sparker writers",1,12,4,function(v)
+sectionSlider(settings,"Sparker writers",1,29,4,function(v)
     v=math.floor(v);if v~=wanted then wanted=v;if ctx.enabled then notify("Sparker Text","Use Retry Sparker Text to change the writer count.")end end
 end)
 settings:AddToggle({Name="Repeat Sparker Text",Default=true,Callback=function(v)repeatText=v;if v and finished then restart()end end})
@@ -14455,7 +14524,7 @@ end})
 sectionSlider(appearance,"Sparker local trail width",.05,1,.2,function(v)trailWidth=v;styleVersion+=1 end,2)
 sectionSlider(appearance,"Sparker local trail lifetime",.2,15,4,function(v)trailLifetime=v;styleVersion+=1 end,1)
 appearance:AddColorPicker({Name="Sparker local trail color",Default=trailColor,Callback=function(v)trailColor=v;styleVersion+=1 end})
-main:AddParagraph({Name="Sparker instructions",Content="English/Russian letters (block capitals, including Yo and Short I), digits, punctuation, spaces and newlines; maximum 120 characters and six lines. Real sparklers follow vector letter strokes. Build claims/visits a house, spawns outside using the working inventory method (20 points per writer), then returns you to the house. Writer count fits free capacity. Text, speed, size and placement update live; Replay starts a new pass. Frozen locks the origin while writing continues. Missing players hold the last origin and resume following when their character returns. Other movement rigs stop for the build."})
+main:AddParagraph({Name="Sparker instructions",Content="English/Russian letters (block capitals, including Yo and Short I), digits, punctuation, spaces and newlines; maximum 120 characters and six lines. Real sparklers follow vector letter strokes. Build claims/enters a house and creates all writers there, including replacements. House capacity is 600 points with 15 reserved; each sparkler costs 20, so an otherwise empty house fits 29. Existing house toys reduce the available count. Normal outside inventory counters are not used. The character stays still during building; movement is restored afterward. Text, speed, size and placement update live; Replay starts a new pass. Frozen locks the origin while writing continues. Missing players hold the last origin and resume following when their character returns. Other movement rigs stop for the build."})
 appearance:AddParagraph({Name="Trail visibility",Content="The physical sparklers and their native game effects are used by default. Other clients use the game's own trail lifetime/color and physics replication; this script cannot extend their trails. The optional ribbon and its width/color/lifetime settings are visible only to you. Pen lifts move behind the letter plane; native trails are also locally paused during travel to avoid connecting strokes."})
 describe()
 end

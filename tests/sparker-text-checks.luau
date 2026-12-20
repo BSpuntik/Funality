@@ -26,11 +26,12 @@ end
 assert(actual==expected and longest>0,"Parallel writing omitted or duplicated letter edges")
 assert(tabs["Sparker Text"],"Sparker Text tab is missing")
 local initialFrame=root.CFrame
+mockSparkerHouseRules={outsideAttempts=0,fullAttempts=0,accepted=0}
 local nativeHip,nativeSpeed,nativeAnchored=hum.HipHeight,hum.WalkSpeed,root.Anchored
 local ctx=enable("Sparker Text")
-assert(ctx.ready and #ctx.toys==4 and inPlot.Value,"Sparker Text did not return to its house after building four writers")
+assert(ctx.ready and #ctx.toys==4 and inPlot.Value and ctx.needsPlot,"Sparker Text did not build four house writers")
 for _,entry in ipairs(ctx.toys)do
-    assert(entry.toy.Name=="FireworkSparkler"and not entry.toy.SpawnedInPlot,"Sparker Text did not use the working outside spawn route")
+    assert(entry.toy.Name=="FireworkSparkler"and entry.toy.SpawnedInPlot and entry.toy.Parent==plotItems:FindFirstChild(plot.Name),"Sparker Text spawned or reused an outside writer")
     assert(not entry.toy:FindFirstChild("FunalitySparkerTextTrail",true),"An unrequested local trail was enabled by default")
 end
 assert(hum.HipHeight==nativeHip and hum.WalkSpeed==nativeSpeed and root.Anchored==nativeAnchored,"Text writing changed native character movement")
@@ -100,6 +101,12 @@ root.CFrame=plotArea.CFrame*CFrame.new(5,-5,5);updatePlotLocation()
 ctx.toys[1].toy:Destroy();fireFrame(.05);pump(350);fireFrame(.05)
 assert(ctx.enabled and not ctx.repairing and #ctx.toys==4 and inPlot.Value,"Removed writer repair did not recover and return to the house")
 anchoredPoint()
+-- Repairs must visit the house even when the caller has walked outside.
+root.CFrame=world.SpawnLocation.CFrame*CFrame.new(0,5,0);updatePlotLocation()
+local repairFrame=root.CFrame
+ctx.toys[1].toy:Destroy();fireFrame(.05);pump(350);fireFrame(.05)
+assert(ctx.enabled and not ctx.repairing and #ctx.toys==4 and not inPlot.Value and(root.Position-repairFrame.Position).Magnitude<.001 and root.Anchored==nativeAnchored,"House-only repair did not restore the outside character")
+for _,entry in ipairs(ctx.toys)do assert(entry.toy.SpawnedInPlot,"Repair created an outside replacement")end
 local snapshot=Config:decode(Config:encode(Config:snapshot()))
 local target=snapshot.extras["sparker-text-target"]
 assert(target and target.player==targetPlayer.Name,"Text player selection is missing from configs")
@@ -108,7 +115,7 @@ for id,value in pairs(snapshot.settings)do if id:find("Sparker Text/",1,true)==1
 assert(textSaved,"Sparker Text settings are not persisted")
 disable("Sparker Text")
 -- Borrowed sparklers retain their original pose and native effect settings.
-root.CFrame=world.SpawnLocation.CFrame*CFrame.new(0,5,0);updatePlotLocation()
+root.CFrame=plotArea.CFrame*CFrame.new(5,-5,5);updatePlotLocation()
 local borrowed=spawn:InvokeServer("FireworkSparkler",root.CFrame*CFrame.new(0,3,-7))
 local borrowedFrame=borrowed:GetPivot()
 local borrowedTrail=borrowed:FindFirstChild("NativeSparkTrail",true)
@@ -116,14 +123,50 @@ enable("Sparker Text");for i=1,20 do fireFrame(.05)end
 controls["Enable Sparker Text"]:SetValue(false);pump(20)
 assert(borrowed.Parent and(borrowed:GetPivot().Position-borrowedFrame.Position).Magnitude<.001 and borrowedTrail.Enabled and borrowedTrail.Lifetime==.8,"Borrowed sparkler was deleted or its native effect/pose was not restored")
 borrowed:Destroy();assert(toyCount()==0,"Borrowed sparkler test leaked toys")
-capacity.Value=19
-controls["Enable Sparker Text"]:SetValue(true);pump(350)
-assert(not ctx.enabled and #ctx.toys==0 and #ctx.resources==0 and inPlot.Value,"Capacity failure leaked partial text writers or left the player outside")
-capacity.Value=90
+-- Regression: the normal 100-point inventory has only 40 free points. The
+-- separate 600-point house still has enough room for all twelve writers.
+capacity.Value=100;usedPoints.Value=60
 controls["Sparker writers"]:SetValue(12);controls["Retry Sparker Text"]:Click();pump(350)
-assert(ctx.enabled and #ctx.toys==4 and usedPoints.Value==80,"Writer count did not fit the real 20-point inventory cost")
+assert(ctx.enabled and #ctx.toys==12 and usedPoints.Value==300 and inPlot.Value,"House build still stopped at two writers due to the normal 100-point inventory")
+assert(mockSparkerHouseRules.outsideAttempts==0,"A text writer was requested outside its house")
 disable("Sparker Text")
-capacity.Value=1000;controls["Sparker writers"]:SetValue(4)
+usedPoints.Value=0
+-- House accounting must work without the normal inventory counters.
+capacity.Parent=nil;usedPoints.Parent=nil
+controls["Sparker writers"]:SetValue(29);controls["Retry Sparker Text"]:Click();pump(800)
+assert(ctx.enabled and #ctx.toys==29 and inPlot.Value,"Empty house could not fit 29 writers without normal inventory counters")
+assert(15+#ctx.toys*20==595 and mockSparkerHouseRules.fullAttempts==0,"House capacity exceeded 600 points")
+disable("Sparker Text")
+capacity.Parent=player;usedPoints.Parent=player;capacity.Value=1000
+local occupied={}
+local houseFolder=plotItems:FindFirstChild(plot.Name)
+local function occupy(name,count)
+    for i=1,count do
+        local toy=Instance.new("Model",houseFolder);toy.Name=name
+        local part=Instance.new("Part",toy);part.Name="SoundPart";part.CFrame=plotArea.CFrame;part.Anchored=true
+        table.insert(occupied,toy)
+    end
+end
+occupy("CreatureBlobman",21) -- 525 catalog points; 60 remain after reserve.
+controls["Sparker writers"]:SetValue(12);controls["Retry Sparker Text"]:Click();pump(350)
+assert(ctx.enabled and #ctx.toys==3,"Existing 25-point house toys were counted as ordinary five-point toys")
+controls["Enable Sparker Text"]:SetValue(false);pump(20)
+for _,toy in ipairs(occupied)do assert(toy.Parent==houseFolder,"House preflight deleted an unrelated toy");toy:Destroy()end
+table.clear(occupied)
+occupy("Campfire",29) -- 580 + 15 reserved; no room for a new writer.
+local beforeFull=spawnCalls
+controls["Retry Sparker Text"]:Click();pump(350)
+assert(not ctx.enabled and #ctx.toys==0 and #ctx.resources==0 and inPlot.Value and root.Anchored==nativeAnchored and spawnCalls==beforeFull,"Full-house failure spawned a partial build or left the character frozen")
+for _,toy in ipairs(occupied)do toy:Destroy()end
+controls["Sparker writers"]:SetValue(4)
+-- A server refusal after two successful writers must clean state for Retry.
+mockSparkerHouseRules.accepted=0;mockSparkerHouseRules.refuseAfter=2
+controls["Retry Sparker Text"]:Click();pump(500)
+assert(not ctx.enabled and not ctx.working and #ctx.toys==0 and #ctx.resources==0 and next(ctx.requests)==nil and root.Anchored==nativeAnchored,"Server refusal after two writers left stale/frozen build state")
+mockSparkerHouseRules.refuseAfter=nil
+controls["Retry Sparker Text"]:Click();pump(350)
+assert(ctx.enabled and #ctx.toys==4,"Retry after a two-writer server rejection failed")
+disable("Sparker Text")
 spawnFault="throw";controls["Enable Sparker Text"]:SetValue(true);pump(350)
 assert(not ctx.enabled and #ctx.toys==0 and inPlot.Value,"Rejected spawn leaked writers or failed to restore the house")
 spawnFault=nil;controls["Retry Sparker Text"]:Click();pump(350)
@@ -131,7 +174,9 @@ assert(ctx.enabled and ctx.ready,"Retry after a rejected spawn did not build")
 disable("Sparker Text")
 controls["Enable Sparker Text"]:SetValue(true);pump(1);controls["Enable Sparker Text"]:SetValue(false);pump(40)
 assert(not ctx.enabled and #ctx.resources==0 and #ctx.toys==0,"Cancelled text build leaked writers")
+assert(root.Anchored==nativeAnchored and mockSparkerHouseRules.outsideAttempts==0 and mockSparkerHouseRules.fullAttempts==0,"House-only spawn, budget or freeze cleanup failed")
+mockSparkerHouseRules=nil
 root.CFrame=initialFrame;updatePlotLocation()
 controls["Sparker text"]:SetValue("привет");controls["Sparker writing speed"]:SetValue(90);controls["Sparker letter size"]:SetValue(12);controls["Sparker height"]:SetValue(28)
-print("PASS: Sparker Text full English/Russian UTF-8 vector font, continuous parallel stroke routes, outside spawn/house return, real tip alignment, native movement preservation, live text/speed/size/targets, Frozen writing, target loss/respawn, optional local trail, one-pass/repeat, removed-writer repair, configs, capacity, failure/Retry/cancellation cleanup.")
+print("PASS: Sparker Text English/Russian strokes, strict house-only build/repair, 600-point budget with native catalog costs/reserve/reuse, twelve writers despite 40 free outside points, 29 writers without normal counters, full-house preflight, two-writer server refusal/Retry, spawn freeze cleanup, tip alignment, live settings/targets, trails, configs and cancellation.")
 end

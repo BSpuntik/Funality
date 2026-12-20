@@ -462,6 +462,7 @@ function destroy:FireServer(toy)toy:Destroy()end
 local function addPart(model,name,class)local p=Instance.new(class or "Part",model);p.Name=name;p.CFrame=root.CFrame;return p end
 local mockBarrierDisabled=false
 local spawnFault
+local mockSparkerHouseRules
 local coconutFault
 local holdCalls=0
 local spawnCalls=0
@@ -479,6 +480,17 @@ function spawn:InvokeServer(name,cf)
     if fault=="throw"then error("Injected spawn rejection",0)end
     if fault=="hang"then task.wait(60);return nil end
     if fault=="late"then task.wait(12)end
+    if name=="FireworkSparkler"and mockSparkerHouseRules then
+        local rules=mockSparkerHouseRules;updatePlotLocation()
+        if not inPlot.Value then rules.outsideAttempts+=1;return nil end
+        local spent=15
+        for _,toy in ipairs(plotItems:FindFirstChild(plot.Name):GetChildren())do if toy:IsA("Model")or toy:IsA("BasePart")then
+            spent+=toy:GetAttribute("SpacePoints")or({FireworkSparkler=20,Campfire=20,CreatureBlobman=25})[toy.Name]or 5
+        end end
+        if spent+20>600 then rules.fullAttempts+=1;return nil end
+        if rules.refuseAfter and rules.accepted>=rules.refuseAfter then return nil end
+        rules.accepted+=1
+    end
     local toy=Instance.new("Model");toy.Name=name;toy.FixtureSpawnFrame=cf
     local part=addPart(toy,"SoundPart");part.CFrame=cf
     part.Size=name=="LadderLightBrown"and Vector3.new(2,22,1)or Vector3.new(11.35,1,11.35)
