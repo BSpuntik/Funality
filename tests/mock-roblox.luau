@@ -108,6 +108,7 @@ local Colors={};Colors.__index=Colors
 function Colors.__eq(a,b)return a.R==b.R and a.G==b.G and a.B==b.B end
 Color3={new=function(r,g,b)return setmetatable({R=r or 0,G=g or 0,B=b or 0,_kind="Color3"},Colors)end}
 Color3.fromRGB=function(r,g,b)return Color3.new(r/255,g/255,b/255)end
+ColorSequence={new=function(value)return{Color=value}end}
 function Colors:ToHSV()
     local hi,lo=math.max(self.R,self.G,self.B),math.min(self.R,self.G,self.B);local d=hi-lo
     local h=0
@@ -210,6 +211,7 @@ function I:Destroy()
     self.Destroying:Fire();for _,v in ipairs(self:GetChildren())do v:Destroy()end;self.Parent=nil
 end
 function I:GetPropertyChangedSignal()return signal()end
+function I:Clear()assert(self:IsA("Trail"),"Only Trail:Clear is modeled");self.ClearCalls=(self.ClearCalls or 0)+1 end
 function I:Fire(...)self.Event:Fire(...)end
 function I:SetStateEnabled()end
 function I:ChangeState()end
@@ -492,6 +494,9 @@ function spawn:InvokeServer(name,cf)
     end
     if name=="FireworkSparkler"then
         local stick=addPart(toy,"Stick");stick.Size=Vector3.new(1,10,1);stick.CFrame=cf
+        local a=Instance.new("Attachment",stick);a.Name="NativeSpark0";a.Position=Vector3.new(-.1,5,0)
+        local b=Instance.new("Attachment",stick);b.Name="NativeSpark1";b.Position=Vector3.new(.1,5,0)
+        local trail=Instance.new("Trail",stick);trail.Name="NativeSparkTrail";trail.Attachment0=a;trail.Attachment1=b;trail.Enabled=true;trail.Lifetime=.8
     end
     if name=="JapaneseLantern"then
         part.Size=Vector3.new(2.5,4,2.5)

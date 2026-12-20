@@ -506,6 +506,7 @@ disable("Saturn")
 capacity.Value=1000;usedPoints.Value=0
 controls["Saturn ring material"]:SetValue("PalletLightBrown")
 ${fs.readFileSync("tests/hand-checks.luau","utf8")}
+${fs.readFileSync("tests/sparker-text-checks.luau","utf8").replace('-- SPARKER_FONT_TEST','local Font=(function()\n'+fs.readFileSync('src/features/sparker-text-font.luau','utf8')+'\nend)()')}
 ${fs.readFileSync("tests/visual-checks.luau","utf8")}
 Window:SetVisible(true)
 enable("Wings")
@@ -516,6 +517,8 @@ enable("Firework Editor")
 controls.Edit:Click()
 enable("Tail")
 enable("Saturn")
+controls["Extra local Sparker trail"]:SetValue(true)
+enable("Sparker Text")
 enable("UFO")
 
 enable("Centipede")

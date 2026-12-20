@@ -11,9 +11,10 @@ for(const name of plan.core){let code=read('src/core/'+name+'.luau');if(name==='
 for(const name of plan.features){
  const core=['editor-gizmo','timeline','config-ui'].includes(name);
  const label=({'wings':'Wings','spider':'Spider Legs','centipede':'Centipede','mech':'Mech Suit','coconut':'Coconut Forms','control-all':'Control All','item-animate':'Item Animate','firework-editor':'Firework Editor','tail':'Tail','hand':'Hand','realistic-cat':'Realistic Cat','ufo':'UFO','saturn':'Saturn','visual':'Visual','config-ui':'Configs'})[name];
- if(label)payload+='\nif FunalityBoot then FunalityBoot:stage('+JSON.stringify(label)+')end\n';
+ if(label||name==='sparker-text')payload+='\nif FunalityBoot then FunalityBoot:stage('+JSON.stringify(label||'Sparker Text')+')end\n';
  let feature=read('src/'+(core?'core':'features')+'/'+name+'.luau');
  if(name==='realistic-cat')feature=feature.replace('-- CAT_MOTION',read('src/features/realistic-cat-motion.luau'));
+ if(name==='sparker-text')feature=feature.replace('-- SPARKER_FONT','local Font=(function()\n'+read('src/features/sparker-text-font.luau')+'\nend)()');
  payload+=feature;
 }
 payload+=read('src/core/finish.luau');
