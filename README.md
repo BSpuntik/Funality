@@ -51,6 +51,14 @@ The item editor saves JSON presets in `funality/animations` when filesystem APIs
 
 The branch loader resolves the current GitHub commit through the public API (with a unique request ID), then downloads the immutable SHA URL. This avoids stale raw branch bundles. It makes two requests per launch and reports API/network failures instead of silently falling back to an old version. Use a commit-pinned loader for a reproducible offline release URL. The loader itself can be referenced by an immutable commit URL while still resolving the latest application revision.
 
+## Hand
+
+Hand is a five-finger toy sculpture following the player from behind. Nine PalletLightBrown panels form a symmetric palm. Mini uses two LadderLightBrown segments per finger and builds outside with a 95-point inventory preflight. Big uses three segments per finger and builds in an owned/free house after the barrier and house-capacity checks (120 points). Mode changes stop the old build; Enable/Retry rebuilds it. Native measured panel/ladder dimensions determine spacing; toys are not resized.
+
+Each finger has a persistent 0–100 curl slider and an independently assignable key (defaults One through Five). Keys toggle open/closed. Forward kinematics compose MCP/PIP/DIP-like rotations and translate along each measured ladder length, so consecutive endpoints stay connected. The thumb has a separate angled base. Open Hand, Hand fist and Middle finger poses set all five sliders. Hand distance/height and palm yaw are adjustable; rotation and curls blend smoothly.
+
+Control Hand acquires the shared editor/cursor lease and temporarily disables the game grabbing script. Click an actual finger toy and drag vertically for partial curl; drag a palm panel horizontally for wrist yaw. RMB temporarily returns camera control. Escape or Done releases editing, and Stop/Unload restores cursor/grabbing state. Configs retain pose, key assignments, mode and placement, while Control Hand itself is transient. Offline checks exercise both modes, connected chains while curling, key toggles, poses and editor cleanup. Live appearance/physics still require Roblox verification.
+
 ## Visual
 
 The Visual tab contains three independent local effects. They do not spawn toys, change ownership or alter collision/physics. All controls persist through the existing configuration system; enabling saved effects remains opt-in when loading a config.

@@ -10,7 +10,7 @@ let payload='local FunalityBoot=...\n'+bundle+header+'\n';
 for(const name of plan.core){let code=read('src/core/'+name+'.luau');if(name==='fun-runtime')code=code.replace('local FunControllers = {}\n','');payload+=code;}
 for(const name of plan.features){
  const core=['editor-gizmo','timeline','config-ui'].includes(name);
- const label=({'wings':'Wings','spider':'Spider Legs','centipede':'Centipede','mech':'Mech Suit','coconut':'Coconut Forms','control-all':'Control All','item-animate':'Item Animate','firework-editor':'Firework Editor','tail':'Tail','realistic-cat':'Realistic Cat','ufo':'UFO','saturn':'Saturn','visual':'Visual','config-ui':'Configs'})[name];
+ const label=({'wings':'Wings','spider':'Spider Legs','centipede':'Centipede','mech':'Mech Suit','coconut':'Coconut Forms','control-all':'Control All','item-animate':'Item Animate','firework-editor':'Firework Editor','tail':'Tail','hand':'Hand','realistic-cat':'Realistic Cat','ufo':'UFO','saturn':'Saturn','visual':'Visual','config-ui':'Configs'})[name];
  if(label)payload+='\nif FunalityBoot then FunalityBoot:stage('+JSON.stringify(label)+')end\n';
  let feature=read('src/'+(core?'core':'features')+'/'+name+'.luau');
  if(name==='realistic-cat')feature=feature.replace('-- CAT_MOTION',read('src/features/realistic-cat-motion.luau'));

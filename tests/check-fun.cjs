@@ -505,6 +505,7 @@ assert(limitedCount==2 and usedPoints.Value<=100,"Sparkler ring did not respect 
 disable("Saturn")
 capacity.Value=1000;usedPoints.Value=0
 controls["Saturn ring material"]:SetValue("PalletLightBrown")
+${fs.readFileSync("tests/hand-checks.luau","utf8")}
 ${fs.readFileSync("tests/visual-checks.luau","utf8")}
 Window:SetVisible(true)
 enable("Wings")
