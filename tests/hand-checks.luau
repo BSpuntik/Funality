@@ -17,14 +17,23 @@ local function referencePose()
     local palletCount=0
     for _,entry in ipairs(hand.toys)do if entry.toy.Name=="PalletLightBrown"then palletCount+=1 end end
     assert(palletCount==1,"Hand palm is a wall of pallets instead of exactly one")
+    local thumb=world:FindFirstChild("FunalityHand Thumb 1")
+    local thumbRoot=thumb.Position-thumb.CFrame.LookVector*11
+    assert(palm.CFrame:PointToObjectSpace(thumbRoot).X>5,"Reference thumb is mirrored onto the wrong side")
+    local middle=world:FindFirstChild("FunalityHand Middle 1")
+    local little=world:FindFirstChild("FunalityHand Little 1")
+    local middleEnd=palm.CFrame:PointToObjectSpace(middle.Position+middle.CFrame.LookVector*11)
+    local littleEnd=palm.CFrame:PointToObjectSpace(little.Position+little.CFrame.LookVector*11)
+    assert(middleEnd.Z>littleEnd.Z+6,"Resting fingers still make a uniform-height grille: middle="..tostring(-middleEnd.Z).." little="..tostring(-littleEnd.Z).." curls="..tostring(controls["Middle curl"].Value)..","..tostring(controls["Little curl"].Value))
     for i,name in ipairs({"Thumb","Index","Middle","Ring","Little"})do
         local first=world:FindFirstChild("FunalityHand "..name.." 1")
         local base=first.Position-first.CFrame.LookVector*11
         local p=palm.CFrame:PointToObjectSpace(base)
         assert(math.abs(p.X)<=5.675 and math.abs(p.Z)<=5.675 and math.abs(p.Y)<.001,"Finger base does not attach inside the single pallet")
         if i>1 then
+            assert(math.abs(first.CFrame.UpVector:Dot(palm.CFrame.UpVector))<.4,"Proximal ladder face is flat to the viewer instead of edge-on")
             local second=world:FindFirstChild("FunalityHand "..name.." 2")
-            assert(first.CFrame.LookVector:Dot(second.CFrame.LookVector)<.35,"Default finger is straight rather than hooked like the reference")
+            assert(first.CFrame.LookVector:Dot(second.CFrame.LookVector)<.6,"Default finger is straight rather than hooked like the reference")
             assert(math.abs(second.CFrame.LookVector:Dot(palm.CFrame.LookVector))<.55,"Default fingertip is vertical instead of curling across the palm")
         end
     end

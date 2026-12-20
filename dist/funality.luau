@@ -12648,7 +12648,9 @@ local slots,fingers={},{}
 local names={"Thumb","Index","Middle","Ring","Little"}
 local binds={"One","Two","Three","Four","Five"}
 local sliders={}
-local rest={45,53,50,54,60}
+local rest={50,50,50,50,50}
+local relaxed={{12,65,35},{18,85,35},{6,92,42},{26,84,38},{52,62,35}}
+local splay={-42,-4,0,3,11}
 local curls=table.clone(rest)
 local rotation
 local editing=false
@@ -12678,24 +12680,29 @@ end
 local function update(dt)
     local root=characterRoot();if not root then return end
     rotation=rotation and rotation:Lerp(root.CFrame.Rotation,1-math.exp(-9*dt))or root.CFrame.Rotation
-    local basis=CFrame.new(root.Position)*rotation*CFrame.new(0,height,distance)*CFrame.Angles(0,math.rad(yaw),0)
+    local basis=CFrame.new(root.Position)*rotation*CFrame.new(0,height,distance)*CFrame.Angles(0,math.rad(yaw),0)*CFrame.Angles(math.rad(25),0,0)
     local width=palletSize
     local palmHeight=palletSize
     for i,finger in ipairs(fingers)do
         finger.current+=(finger.target-finger.current)*(1-math.exp(-12*dt))
         local base
-        if i==1 then base=CFrame.new(-width*.48,-palmHeight*.2,0)*CFrame.Angles(0,0,math.rad(38))*CFrame.Angles(0,math.rad(-25),0)
-        else base=CFrame.new((i-3.5)*width*.23,palmHeight*.46,0)end
+        if i==1 then base=CFrame.new(width*.48,-palmHeight*.2,0)*CFrame.Angles(0,0,math.rad(splay[i]))*CFrame.Angles(0,math.rad(25),0)
+        else base=CFrame.new((3.5-i)*width*.23,palmHeight*.46,0)*CFrame.Angles(0,0,math.rad(splay[i]))end
         local current=basis*base
         for j,slot in ipairs(finger.slots)do
             local curl=finger.current
-            -- Resting fingers keep their proximal phalanges nearly upright while
-            -- the next joint hooks forward. A single uniform angle made a fence.
-            local angle=j==1 and 70*curl*curl or(j==2 and 105*(2*curl-curl*curl)or 65*curl)
+            -- Distinct resting joints reproduce the reference's arched middle
+            -- finger and lower little finger, with coordinated open/fist motion.
+            local t=math.clamp(curl<=.5 and curl*2 or(curl-.5)*2,0,1)
+            t=t*t*(3-2*t)
+            local restAngle=relaxed[i][j]
+            local angle=curl<=.5 and restAngle*t or restAngle+(({75,110,70})[j]-restAngle)*t
             current=current*CFrame.Angles(-math.rad(angle),0,0)
             local a=current.Position
             local b=current:PointToWorldSpace(Vector3.new(0,slot.length or ladderLength,0))
-            slot.part.CFrame=segmentFrame(a,b,current.LookVector)
+            -- Proximal ladders show their narrow edge; folded sections show rungs.
+            local normal=j==1 and current.RightVector or current.LookVector
+            slot.part.CFrame=segmentFrame(a,b,normal)
             current=current*CFrame.new(0,slot.length or ladderLength,0)
         end
     end
@@ -12713,8 +12720,16 @@ local function align(slot,toy,part,attachment)
         alignToyPanel(slot,toy,part,attachment)
         local _,size=toy:GetBoundingBox();local dims={size.X,size.Y,size.Z};table.sort(dims);palletSize=dims[2]
     else
-        alignToyLength(slot,toy,part,attachment)
-        local _,size=toy:GetBoundingBox();slot.length=math.max(size.X,size.Y,size.Z);ladderLength=slot.length
+        local bounds,size=toy:GetBoundingBox()
+        local axes={bounds.RightVector*size.X,bounds.UpVector*size.Y,bounds.LookVector*size.Z}
+        local length=axes[1]
+        for k=2,3 do if axes[k].Magnitude>length.Magnitude then length=axes[k]end end
+        local normal,smallest=nil,math.huge
+        for k=1,3 do
+            if math.abs(axes[k].Unit:Dot(length.Unit))<.1 and axes[k].Magnitude<=smallest+.001 then normal=axes[k].Unit;smallest=axes[k].Magnitude end
+        end
+        attachment.CFrame=part.CFrame:ToObjectSpace(CFrame.lookAt(bounds.Position,bounds.Position+length.Unit,normal))
+        slot.length=length.Magnitude;ladderLength=slot.length
     end
     update(0)
 end
