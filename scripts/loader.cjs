@@ -9,15 +9,20 @@ let code=`-- funality loader: resolve a branch once, then download an immutable 
 assert(type(loadstring)=="function","funality requires client-side loadstring.")
 local http=game:GetService("HttpService")
 local revision=${JSON.stringify(ref)}
+local fallbackQuery=""
 ${pinned?'':`local nonce=http:GenerateGUID(false)
 local resolved,metadata=pcall(function()
     return http:JSONDecode(game:HttpGet(${JSON.stringify(api+'?funality=')}..nonce,true))
 end)
-if not resolved or type(metadata)~="table"or type(metadata.sha)~="string"or #metadata.sha~=40 or not metadata.sha:match("^%x+$")then
-    error("funality could not resolve the latest GitHub revision: "..tostring(metadata)..". GitHub may be unavailable or rate-limited; retry later.",0)
-end
-revision=metadata.sha`}
-local url=${JSON.stringify('https://raw.githubusercontent.com/'+repo+'/')}..revision.."/dist/funality.luau"
+if resolved and type(metadata)=="table"and type(metadata.sha)=="string"and #metadata.sha==40 and metadata.sha:match("^%x+$")then
+    revision=metadata.sha
+else
+    local reason=type(metadata)=="table"and tostring(metadata.message or "Missing commit SHA")or tostring(metadata)
+    warn("[funality] GitHub API unavailable: "..reason..". Downloading the branch directly.")
+    FunalityBoot:stage("downloading branch directly (GitHub API unavailable)")
+    fallbackQuery="?funality="..nonce
+end`}
+local url=${JSON.stringify('https://raw.githubusercontent.com/'+repo+'/')}..revision.."/dist/funality.luau"..fallbackQuery
 local ok,source=pcall(function()return game:HttpGet(url,true)end)
 if not ok or type(source)~="string"or #source<100 then error("funality download failed: "..tostring(source),0)end
 warn("[funality] GitHub revision: "..revision)

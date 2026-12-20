@@ -83,17 +83,22 @@ local loaderOK,loaderError=xpcall(function()
 assert(type(loadstring)=="function","funality requires client-side loadstring.")
 local http=game:GetService("HttpService")
 local revision="main"
+local fallbackQuery=""
 FunalityBoot:stage("resolving GitHub revision")
 local nonce=http:GenerateGUID(false)
 local resolved,metadata=pcall(function()
     return http:JSONDecode(game:HttpGet("https://api.github.com/repos/BSpuntik/Funality/commits/main?funality="..nonce,true))
 end)
-if not resolved or type(metadata)~="table"or type(metadata.sha)~="string"or #metadata.sha~=40 or not metadata.sha:match("^%x+$")then
-    error("funality could not resolve the latest GitHub revision: "..tostring(metadata)..". GitHub may be unavailable or rate-limited; retry later.",0)
-end
-if FunalityBoot.failed then return end
+if resolved and type(metadata)=="table"and type(metadata.sha)=="string"and #metadata.sha==40 and metadata.sha:match("^%x+$")then
+    if FunalityBoot.failed then return end
 revision=metadata.sha
-local url="https://raw.githubusercontent.com/BSpuntik/Funality/"..revision.."/dist/funality.luau"
+else
+    local reason=type(metadata)=="table"and tostring(metadata.message or "Missing commit SHA")or tostring(metadata)
+    warn("[funality] GitHub API unavailable: "..reason..". Downloading the branch directly.")
+    FunalityBoot:stage("downloading branch directly (GitHub API unavailable)")
+    fallbackQuery="?funality="..nonce
+end
+local url="https://raw.githubusercontent.com/BSpuntik/Funality/"..revision.."/dist/funality.luau"..fallbackQuery
 FunalityBoot:stage("downloading script")
 local ok,source=pcall(function()return game:HttpGet(url,true)end)
 if not ok or type(source)~="string"or #source<100 then error("funality download failed: "..tostring(source),0)end
