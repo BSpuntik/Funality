@@ -439,7 +439,7 @@ ctx.onStop=function()
 end
 ctx:bindToggle(main,function(gen)
     for _,other in ipairs(FunControllers)do
-        if other.title=="Car Suit"or other.title=="Spider Legs"or other.title=="Control All"or other.title=="UFO"or other.title=="Realistic Cat"then other:stop();other:sync(false)end
+        if other.title=="Spider Legs"or other.title=="Control All"or other.title=="UFO"or other.title=="Realistic Cat"then other:stop();other:sync(false)end
     end
     root=characterRoot();character=LocalPlayer.Character;hum=character and character:FindFirstChildOfClass("Humanoid")
     assert(root and hum,"Character is not ready.")

@@ -218,7 +218,7 @@ ctx.onStop=function()
 end
 ctx:bindToggle(main,function(gen)
     for _,other in ipairs(FunControllers)do
-        if other.title=="Car Suit"or other.title=="Control All"or other.title=="Spider Legs"or other.title=="Centipede"then other:stop();other:sync(false)end
+        if other.title=="Control All"or other.title=="Spider Legs"or other.title=="Centipede"then other:stop();other:sync(false)end
     end
     if prepareBarrier then ctx:ensureHouseBarrier(gen)end
     ctx:ensurePlot(gen)

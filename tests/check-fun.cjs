@@ -446,7 +446,7 @@ disable("UFO")
 hum.SeatPart=nil;pilot.Occupant=nil;hum.Sit=false
 Window:SetVisible(true)
 assert(not tabs["Cat Mech"]and not controls["Enable Cat Mech"],"Removed Cat Mech is still available")
-assert(tabs["Car Suit"]and controls["Enable Car Suit"],"Reference Car Suit is missing")
+assert(not tabs["Car Suit"]and not controls["Enable Car Suit"],"Removed Car Suit remains in menu")
 ${fs.readFileSync("tests/animator-checks.luau","utf8")}
 root.CFrame=CFrame.new(0,3,0);root.AssemblyLinearVelocity=Vector3.zero;hum.Jump=false;hum.FloorMaterial=Enum.Material.Grass
 ${fs.readFileSync("tests/centipede-checks.luau","utf8")}
@@ -505,7 +505,6 @@ assert(limitedCount==2 and usedPoints.Value<=100,"Sparkler ring did not respect 
 disable("Saturn")
 capacity.Value=1000;usedPoints.Value=0
 controls["Saturn ring material"]:SetValue("PalletLightBrown")
-${fs.readFileSync("tests/car-suit-checks.luau","utf8")}
 ${fs.readFileSync("tests/visual-checks.luau","utf8")}
 Window:SetVisible(true)
 enable("Wings")
@@ -553,7 +552,7 @@ assert(next(renderBindings)==nil and #FunCleanup==0 and services.UserInputServic
 assert(not PointerState.editing and grabbingScript.Enabled and not playerGui:FindFirstChild("FunalityMouseEditor"),"Unload leaked the mouse editor or left grabbing disabled")
 controls["Enable Wings"]:SetValue(true);pump(10)
 assert(not controller("Wings").enabled and toyCount()==0,"A feature restarted after unload")
-print("PASS: Reference Car Suit body and native tractor; Cat Mech removed; Realistic Cat facial animation, smooth gait, pounce and recovery; Tail and Kunai capacity; UFO hull, lamp, flight and parking; direct cursor drag and selection; movement arrows; Rotation rings; Done restores grabbing and pointer; Saturn pallet/sparkler/mixed rings and capacity; presets/configs; all existing feature and unload regression checks.")
+print("PASS: Car Suit removed; Cat Mech removed; Realistic Cat facial animation, smooth gait, pounce and recovery; Tail and Kunai capacity; UFO hull, lamp, flight and parking; direct cursor drag and selection; movement arrows; Rotation rings; Done restores grabbing and pointer; Saturn pallet/sparkler/mixed rings and capacity; presets/configs; all existing feature and unload regression checks.")
 `;
 const mock=fs.readFileSync('work/mock-json.luau','utf8')+'\n'+fs.readFileSync('work/mock-roblox.luau','utf8');
 const reboot=`

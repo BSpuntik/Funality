@@ -498,11 +498,6 @@ function spawn:InvokeServer(name,cf)
         local glow=Instance.new("PointLight",part);glow.Enabled=true
         local float=Instance.new("BodyForce",part);float.Force=Vector3.new(0,200,0)
     end
-    if name=="TetracubeI"then
-        toy.BoundsFrame=cf;toy.BoundsSize=Vector3.new(2,8,2)
-        part.Size=Vector3.new(.1,.1,.1);part.Transparency=1
-        local visible=addPart(toy,"TetracubeBar");visible.Size=Vector3.new(2,8,2);visible.CFrame=cf;visible.AssemblyMass=4
-    end
     if name=="TractorGreen"then
         local pilot=addPart(toy,"VehicleSeat","VehicleSeat");pilot.CFrame=cf;pilot.MaxSpeed=25
         for i=1,4 do local tire=addPart(toy,"NativeWheel"..i);tire.Size=Vector3.new(2,5,5);tire.CFrame=cf*CFrame.new(i%2==0 and 4 or -4,-3,i<=2 and -5 or 5)end
