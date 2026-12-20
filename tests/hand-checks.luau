@@ -41,23 +41,43 @@ end
 fireFrame(.05);referencePose();connected(2)
 controls["Middle finger"]:Click()
 for i=1,20 do fireFrame(.05);connected(2)end
-assert(controls["Middle curl"].Value==0 and controls["Index curl"].Value==100,"Middle-finger pose is wrong")
+assert(controls["Middle curl"].Value==15 and controls["Index curl"].Value==100,"Middle-finger pose is wrong")
 services.UserInputService.InputBegan:Fire({KeyCode=Enum.KeyCode.Two},false)
 assert(controls["Index curl"].Value==0,"Finger key did not open a curled finger")
 services.UserInputService.InputBegan:Fire({KeyCode=Enum.KeyCode.Two},false)
 assert(controls["Index curl"].Value==100,"Finger key did not close the finger")
-controls["Control Hand"]:SetValue(true)
-assert(PointerState.editing and not grabbingScript.Enabled,"Hand editor did not own cursor/grab input")
-local fingerToy=hand.toys[4].toy
-mouseState.Target=toyRoot(fingerToy)
-services.UserInputService.InputBegan:Fire({UserInputType=Enum.UserInputType.MouseButton1},false)
-local oldMouse=services.UserInputService.GetMouseLocation
-services.UserInputService.GetMouseLocation=function()return Vector2.new(120,0)end
-services.UserInputService.InputChanged:Fire({UserInputType=Enum.UserInputType.MouseMovement})
-services.UserInputService.InputEnded:Fire({UserInputType=Enum.UserInputType.MouseButton1})
-services.UserInputService.GetMouseLocation=oldMouse
-controls["Done controlling Hand"]:Click()
-assert(not PointerState.editing and grabbingScript.Enabled,"Hand editor left grab/cursor locked")
+assert(not controls["Control Hand"]and not controls["Hand palm rotation"]and not controls["Done controlling Hand"],"Removed hand editor/rotation controls remain")
+local index=world:FindFirstChild("FunalityHand Index 1")
+local middle=world:FindFirstChild("FunalityHand Middle 1")
+local indexBase=index.Position-index.CFrame.LookVector*11
+local middleBase=middle.Position-middle.CFrame.LookVector*11
+assert((indexBase-middleBase).Magnitude>3.2,"Finger roots were not spread farther apart")
+local middle2=world:FindFirstChild("FunalityHand Middle 2")
+local slight=middle.CFrame.LookVector:Dot(middle2.CFrame.LookVector)
+assert(slight>.9 and slight<.995,"Middle-finger gesture must retain a slight bend")
+local function animations(count)
+    controls["Wave Hand"]:Click()
+    for i=1,20 do fireFrame(.05);connected(count)end
+    local palm=world:FindFirstChild("FunalityHand Palm")
+    local firstWave=palm.CFrame.RightVector
+    local oldGrab=grabbingScript.Enabled
+    local moved=false
+    for i=1,30 do fireFrame(.05);connected(count);moved=moved or firstWave:Dot(palm.CFrame.RightVector)<.97 end
+    assert(moved,"Wave Hand does not wave the wrist")
+    assert(controls["Index curl"].Value<20 and controls["Little curl"].Value<20,"Wave fingers are not almost straight")
+    assert(not PointerState.editing and grabbingScript.Enabled==oldGrab,"Wave Hand grabbed the cursor or disabled grabbing")
+    controls["Wave Hand"]:Click()
+    assert(controls["Index curl"].Value==50,"Clicking Wave again did not restore relaxed fingers")
+    controls["Like Hand"]:Click()
+    for i=1,40 do fireFrame(.05);connected(count)end
+    assert(controls["Thumb curl"].Value==0 and controls["Index curl"].Value==100 and controls["Middle curl"].Value==100,"Like Hand did not open only the thumb")
+    local thumb=world:FindFirstChild("FunalityHand Thumb 1")
+    assert(thumb.CFrame.LookVector:Dot(root.CFrame.UpVector)>.995,"Like Hand thumb does not point upward")
+    controls["Stop hand animation"]:Click()
+    for i=1,30 do fireFrame(.05)end
+    referencePose();connected(count)
+end
+animations(2)
 controls["Hand mode"]:SetDefault("Big");pump(30)
 hand=enable("Hand")
 assert(hand.ready and #hand.toys==16 and hand.plot==plot,"Big hand did not build in house")
@@ -66,9 +86,9 @@ for i=1,20 do fireFrame(.05)end
 referencePose();connected(3)
 controls["Hand fist"]:Click()
 for i=1,20 do fireFrame(.05);connected(3)end
-controls["Control Hand"]:SetValue(true)
+animations(3)
 disable("Hand")
-assert(not PointerState.editing and grabbingScript.Enabled,"Stopping Hand leaked control mode")
+assert(not PointerState.editing and grabbingScript.Enabled,"Hand leaked input ownership after Stop")
 controls["Hand mode"]:SetDefault("Mini");controls["Relax Hand"]:Click()
-print("PASS: single-pallet Mini/Big hand, attached compact bases, default relaxed hooked fingers, five finger bindings, connected 2/3-segment curls, poses and editor lifecycle.")
+print("PASS: single-pallet Mini/Big hand, attached compact bases, default relaxed hooked fingers, five finger bindings, connected 2/3-segment curls, slightly bent middle-finger pose, wider spacing, Wave/Like in both modes and input cleanup.")
 end
