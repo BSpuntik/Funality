@@ -11,7 +11,6 @@ local text="привет"
 local size,speed,height=12,90,28
 local spacing,lineGap,penLift=.25,.5,.5
 local wanted=4
-local repeatText,pause=true,1
 local offsetX,offsetZ,yaw,tilt=0,0,0,0
 local mode,selected="Follow me","None"
 local enhanced=false
@@ -19,8 +18,7 @@ local trailWidth,trailLifetime,trailColor=.2,4,Color3.fromRGB(100,255,220)
 local styleVersion=0
 local layout=Font.compile(text,spacing,lineGap)
 local slots,routes={},{}
-local longest,travel,waiting=0,0,0
-local finished=false
+local travel=0
 local anchor,frozenAnchor,homeState
 local tokens,cursor,labelTime=0,0,0
 local textBox,modeControl,playerControl
@@ -92,7 +90,7 @@ local function describe()
     progress:Edit(string.format("%d characters | %d lines | %.1f x %.1f studs | %d writers",layout.characters,layout.lines,layout.width*size,layout.height*size,#slots))
 end
 local function restart()
-    travel=0;waiting=0;finished=false
+    travel=0
     for _,slot in ipairs(slots)do
         for _,trail in ipairs(slot.trails or{})do if trail.Parent then pcall(function()trail:Clear()end)end end
         if slot.extra then pcall(function()slot.extra:Clear()end)end
@@ -100,7 +98,7 @@ local function restart()
 end
 local function replan(nextLayout)
     layout=nextLayout or Font.compile(text,spacing,lineGap)
-    routes,longest=Font.routes(layout,math.max(1,#slots),penLift)
+    routes=Font.routes(layout,math.max(1,#slots),penLift)
     restart();describe()
 end
 local function rootForMode()
@@ -193,20 +191,14 @@ local function update(dt)
         local desired=capture(target)
         anchor=CFrame.new(desired.Position)*anchor.Rotation:Lerp(desired.Rotation,1-math.exp(-9*dt))
     end
-    if ctx.ready and not ctx.suspended and not finished then
-        if waiting>0 then
-            waiting=math.max(0,waiting-dt)
-            if waiting==0 then travel=0 end
-        else
-            travel=math.min(longest,travel+dt*math.min(speed/size,longest/.2))
-            if travel>=longest then if repeatText then waiting=math.max(.05,pause)else finished=true end end
-        end
-    end
+    if ctx.ready then travel+=dt*speed/size end
     local base=anchor*CFrame.new(offsetX,height+layout.height*size*.5,offsetZ)*CFrame.Angles(0,math.rad(yaw),0)*CFrame.Angles(math.rad(tilt),0,0)
     for i,slot in ipairs(slots)do
-        local point,draw=Font.sample(routes[i],travel)
+        local route=routes[i]
+        local distance=route.length>0 and(travel+route.length*(route.phase or 0))%route.length or 0
+        local point,draw=Font.sample(route,distance)
         slot.part.CFrame=base*CFrame.new(point[1]*size,point[2]*size,point[3]*size)
-        draw=draw and ctx.ready and not ctx.suspended and not finished and waiting==0 and not slot.building
+        draw=draw and ctx.ready and not slot.building
         slot.scanTime=(slot.scanTime or 0)+dt;if slot.scanTime>1 then scanTrails(slot)end
         for _,trail in ipairs(slot.trails or{})do if trail.Parent then ctx:property(trail,"Enabled",draw)end end
         if slot.extra then
@@ -225,14 +217,14 @@ local function update(dt)
     labelTime+=dt
     if ctx.ready and labelTime>=.25 then
         labelTime=0
-        local state=finished and"done"or(waiting>0 and"pause"or string.format("writing %d%%",math.floor(travel/math.max(longest,.001)*100)))
+        local state="writing continuously"
         if mode=="Follow player"and not target then state="waiting for "..selected.." | "..state end
         progress:Edit(string.format("%s | %d writers | %.1f x %.1f studs",state,#slots,layout.width*size,layout.height*size))
     end
 end
 ctx.onStop=function()
     unfreezeSpawnRoot();restoreHome();ctx.ready=false;ctx.suspended=false;lastSpawnAt=nil
-    table.clear(slots);table.clear(routes);anchor=nil;tokens=0;cursor=0;finished=false;travel=0;waiting=0
+    table.clear(slots);table.clear(routes);anchor=nil;tokens=0;cursor=0;travel=0
 end
 ctx:bindToggle(main,function(gen)
     if mode=="Follow player"then assert(rootForMode(),"Choose a player with a spawned character before building.")end
@@ -290,8 +282,6 @@ sectionSlider(settings,"Sparker writing speed",5,250,90,function(v)speed=v end)
 sectionSlider(settings,"Sparker writers",1,29,4,function(v)
     v=math.floor(v);if v~=wanted then wanted=v;if ctx.enabled then notify("Sparker Text","Use Retry Sparker Text to change the writer count.")end end
 end)
-settings:AddToggle({Name="Repeat Sparker Text",Default=true,Callback=function(v)repeatText=v;if v and finished then restart()end end})
-sectionSlider(settings,"Sparker repeat pause",0,5,1,function(v)pause=v end,1)
 sectionSlider(settings,"Sparker letter spacing",.1,1,.25,function(v)spacing=v;replan()end,2)
 sectionSlider(settings,"Sparker line spacing",.25,2,.5,function(v)lineGap=v;replan()end,2)
 sectionSlider(settings,"Sparker pen lift",.1,2,.5,function(v)penLift=v;replan()end,2)
@@ -311,7 +301,7 @@ end})
 sectionSlider(appearance,"Sparker local trail width",.05,1,.2,function(v)trailWidth=v;styleVersion+=1 end,2)
 sectionSlider(appearance,"Sparker local trail lifetime",.2,15,4,function(v)trailLifetime=v;styleVersion+=1 end,1)
 appearance:AddColorPicker({Name="Sparker local trail color",Default=trailColor,Callback=function(v)trailColor=v;styleVersion+=1 end})
-main:AddParagraph({Name="Sparker instructions",Content="English/Russian letters (block capitals, including Yo and Short I), digits, punctuation, spaces and newlines; maximum 120 characters and six lines. Real sparklers follow vector letter strokes. Build claims/enters a house and creates all writers there, including replacements. House capacity is 600 points with 15 reserved; each sparkler costs 20, so an otherwise empty house fits 29. Existing house toys reduce the available count. Normal outside inventory counters are not used. The character stays still during building; movement is restored afterward. Text, speed, size and placement update live; Replay starts a new pass. Frozen locks the origin while writing continues. Missing players hold the last origin and resume following when their character returns. Other movement rigs stop for the build."})
+main:AddParagraph({Name="Sparker instructions",Content="English/Russian letters (block capitals, including Yo and Short I), digits, punctuation, spaces and newlines; maximum 120 characters and six lines. Real sparklers follow vector letter strokes. Build claims/enters a house and creates all writers there, including replacements. House capacity is 600 points with 15 reserved; each sparkler costs 20, so an otherwise empty house fits 29. Existing house toys reduce the available count. Normal outside inventory counters are not used. The character stays still during building; movement is restored afterward. Text, speed, size and placement update live. Every writer follows its own continuous closed loop without waiting for other writers. Spare writers repeat glyph routes at staggered phases. Replay resets the drawing phases. Frozen locks the origin while writing continues. Missing players hold the last origin and resume following when their character returns. Other movement rigs stop for the build."})
 appearance:AddParagraph({Name="Trail visibility",Content="The physical sparklers and their native game effects are used by default. Other clients use the game's own trail lifetime/color and physics replication; this script cannot extend their trails. The optional ribbon and its width/color/lifetime settings are visible only to you. Pen lifts move behind the letter plane; native trails are also locally paused during travel to avoid connecting strokes."})
 describe()
 end

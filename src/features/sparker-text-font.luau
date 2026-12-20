@@ -158,9 +158,22 @@ function Font.routes(layout,count,lift)
     for _,route in ipairs(routes)do
         if route.last then
             local back={route.last[1],route.last[2],-lift};segment(route,route.last,back,false)
-            local park={route.first[1],route.first[2],-lift};segment(route,back,park,false);route.last=park
+            local backStart={route.first[1],route.first[2],-lift};segment(route,back,backStart,false)
+            segment(route,backStart,route.first,false);route.last=route.first
         end
         longest=math.max(longest,route.length)
+    end
+    -- Extra writers reinforce existing glyph routes at staggered phases.
+    -- They must not sit idle when there are fewer glyphs than sparklers.
+    local groups={}
+    for i,route in ipairs(routes)do if route.length>0 then table.insert(groups,{route=route,indices={i}})end end
+    for i,route in ipairs(routes)do if route.length==0 and #groups>0 then
+        local group=groups[1]
+        for j=2,#groups do if #groups[j].indices<#group.indices then group=groups[j]end end
+        routes[i]=table.clone(group.route);table.insert(group.indices,i)
+    end end
+    for _,group in ipairs(groups)do
+        for ordinal,index in ipairs(group.indices)do routes[index].phase=(ordinal-1)/#group.indices end
     end
     return routes,longest
 end

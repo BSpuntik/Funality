@@ -88,14 +88,27 @@ end
 assert(spawnCalls==spawnBefore,"Local ribbon styling respawned server toys")
 controls["Extra local Sparker trail"]:SetValue(false);fireFrame(.05)
 for _,entry in ipairs(ctx.toys)do assert(not entry.toy:FindFirstChild("FunalitySparkerTextTrail",true).Enabled,"Local trail toggle did not disable the ribbon")end
-controls["Sparker text"]:SetValue("Г");controls["Sparker letter size"]:SetValue(12)
-controls["Repeat Sparker Text"]:SetValue(false);replay()
-for i=1,400 do fireFrame(.05)end
-a=point();for i=1,20 do fireFrame(.05)end
-assert((point()-a).Magnitude<.001,"One-pass text keeps moving after completion")
-controls["Repeat Sparker Text"]:SetValue(true);local repeatMoved=false
-for i=1,20 do fireFrame(.05);repeatMoved=repeatMoved or(point()-a).Magnitude>.1 end
-assert(repeatMoved,"Enabling Repeat did not restart a finished pass")
+assert(not controls["Repeat Sparker Text"]and not controls["Sparker repeat pause"],"Legacy pause/one-pass controls remain")
+controls["Sparker text"]:SetValue("I WA");controls["Sparker letter size"]:SetValue(12)
+controls["Sparker writing speed"]:SetValue(90);controls["Freeze Sparker Text here"]:Click();replay()
+local previous,idle={},{}
+for i=1,#ctx.toys do previous[i]=world:FindFirstChild("FunalitySparkerText "..i).Position;idle[i]=0 end
+for frame=1,700 do
+    fireFrame(.013)
+    for i=1,#ctx.toys do
+        local current=world:FindFirstChild("FunalitySparkerText "..i).Position
+        idle[i]=(current-previous[i]).Magnitude<.00001 and idle[i]+1 or 0
+        assert(idle[i]<3,"A short route, extra writer or completed cycle waits instead of writing continuously")
+        previous[i]=current
+    end
+end
+-- Closed cycles meet exactly; spare pens run staggered copies of glyph paths.
+local loops=Font.routes(Font.compile("Г",.25,.5),4,.5)
+for i,route in ipairs(loops)do
+    assert(route.length>0 and route.phase==(i-1)/4,"Spare writer is parked or shares the same phase")
+    assert(length(route.segments[1].a,route.segments[#route.segments].b)<1e-8,"Cycle return jumps instead of closing continuously")
+end
+controls["Sparker Text follow me"]:Click()
 -- Repair a removed writer while standing in the house; other writers survive.
 root.CFrame=plotArea.CFrame*CFrame.new(5,-5,5);updatePlotLocation()
 ctx.toys[1].toy:Destroy();fireFrame(.05);pump(350);fireFrame(.05)
@@ -111,7 +124,7 @@ local snapshot=Config:decode(Config:encode(Config:snapshot()))
 local target=snapshot.extras["sparker-text-target"]
 assert(target and target.player==targetPlayer.Name,"Text player selection is missing from configs")
 local textSaved=false
-for id,value in pairs(snapshot.settings)do if id:find("Sparker Text/",1,true)==1 and id:find("Sparker text",1,true)then textSaved=value=="Г"end end
+for id,value in pairs(snapshot.settings)do if id:find("Sparker Text/",1,true)==1 and id:find("Sparker text",1,true)then textSaved=value=="I WA"end end
 assert(textSaved,"Sparker Text settings are not persisted")
 disable("Sparker Text")
 -- Borrowed sparklers retain their original pose and native effect settings.
@@ -178,5 +191,5 @@ assert(root.Anchored==nativeAnchored and mockSparkerHouseRules.outsideAttempts==
 mockSparkerHouseRules=nil
 root.CFrame=initialFrame;updatePlotLocation()
 controls["Sparker text"]:SetValue("привет");controls["Sparker writing speed"]:SetValue(90);controls["Sparker letter size"]:SetValue(12);controls["Sparker height"]:SetValue(28)
-print("PASS: Sparker Text English/Russian strokes, strict house-only build/repair, 600-point budget with native catalog costs/reserve/reuse, twelve writers despite 40 free outside points, 29 writers without normal counters, full-house preflight, two-writer server refusal/Retry, spawn freeze cleanup, tip alignment, live settings/targets, trails, configs and cancellation.")
+print("PASS: Sparker Text English/Russian strokes, independent continuous closed loops, staggered spare writers, no pause/one-pass controls, strict house-only build/repair, 600-point budget, twelve writers with 40 free outside points, 29 without normal counters, full-house preflight, server refusal/Retry, freeze cleanup, live settings/targets, trails and configs.")
 end
