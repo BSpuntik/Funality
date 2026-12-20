@@ -546,6 +546,7 @@ table.insert(lifecycle,LocalPlayer.CharacterAdded:Connect(function(character)
     updateSharedCharacter()
 end))
 table.insert(lifecycle,LocalPlayer.CharacterRemoving:Connect(function()
+    SharedState.BarrierDisabled=nil
     for _,controller in ipairs(FunControllers) do controller:stop();controller:sync(false)end
     SharedState.UniversalPlayerRoot=nil
 end))

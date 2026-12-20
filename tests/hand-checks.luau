@@ -185,6 +185,7 @@ hand=enable("Hand")
 local respawnHeight=hum.HipHeight
 controls.Control:SetValue(true);for i=1,40 do fireFrame(.025)end
 player.CharacterRemoving:Fire();pump(20)
+assert(not SharedState.BarrierDisabled,"Character removal kept a stale House Barrier verification")
 assert(not hand.enabled and #hand.toys==0 and not SharedState.HandCarry and not controls.Control.Value and hum.HipHeight==respawnHeight,"Character removal leaked Hand Control or its toys/height")
 player.CharacterAdded:Fire(char);pump(10)
 print("PASS: single-pallet Mini/Big Hand, connected fingers, reference/Middle/Wave/Like poses, Control pickup/walking/throw/catch, native movement and velocity preservation, live height, repeated Off/On, air/death/height-lease/handoff/Stop restoration and input cleanup.")

@@ -90,7 +90,8 @@ for letter,path in pairs(paths)do
     end
     parsed[letter]=strokes
 end
-function Font.compile(text,spacing,lineGap)
+function Font.compile(text,spacing,lineGap,letterWidth)
+    letterWidth=letterWidth or 1
     assert(type(text)=="string"and #text<=1024,"Use at most 120 characters of English/Russian text.")
     local length=utf8.len(text);assert(length and length<=120,"Use valid UTF-8 text, up to 120 characters.")
     text=text:gsub("\r",""):gsub("\t"," ")
@@ -115,13 +116,13 @@ function Font.compile(text,spacing,lineGap)
     assert(count>0,"Enter text containing at least one letter, digit or punctuation mark.")
     local glyphs={};local width=0
     for line,row in ipairs(lines)do
-        local rowWidth=math.max(0,#row*(.7+spacing)-spacing);width=math.max(width,rowWidth)
+        local rowWidth=math.max(0,#row*(.7*letterWidth+spacing)-spacing);width=math.max(width,rowWidth)
         for column,letter in ipairs(row)do if letter then
-            local x=(column-1)*(.7+spacing)-rowWidth*.5
+            local x=(column-1)*(.7*letterWidth+spacing)-rowWidth*.5
             local y=(#lines-line)*(1+lineGap)-(#lines-1)*(1+lineGap)*.5-.5
             local strokes={}
             for _,stroke in ipairs(parsed[letter])do
-                local points={};for _,p in ipairs(stroke)do table.insert(points,{p[1]+x,p[2]+y,0})end
+                local points={};for _,p in ipairs(stroke)do table.insert(points,{p[1]*letterWidth+x,p[2]+y,0})end
                 table.insert(strokes,points)
             end
             table.insert(glyphs,{letter=letter,strokes=strokes})

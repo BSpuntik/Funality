@@ -14,7 +14,7 @@ for(const name of plan.features){
  if(label||name==='sparker-text')payload+='\nif FunalityBoot then FunalityBoot:stage('+JSON.stringify(label||'Sparker Text')+')end\n';
  let feature=read('src/'+(core?'core':'features')+'/'+name+'.luau');
  if(name==='realistic-cat')feature=feature.replace('-- CAT_MOTION',read('src/features/realistic-cat-motion.luau'));
- if(name==='sparker-text')feature=feature.replace('-- SPARKER_FONT','local Font=(function()\n'+read('src/features/sparker-text-font.luau')+'\nend)()');
+ if(name==='sparker-text')feature=feature.replace('-- SPARKER_FONT','local Font=(function()\n'+read('src/features/sparker-text-font.luau')+'\nend)()').replace('-- SPARKER_HOLD',read('src/features/sparker-text-hold.luau'));
  payload+=feature;
 }
 payload+=read('src/core/finish.luau');

@@ -24,6 +24,18 @@ for _,route in ipairs(routes)do
     for i=0,100 do local point=Font.sample(route,longest*i/100);assert(point[1]==point[1]and point[2]==point[2]and point[3]<=0,"Invalid stroke sampling")end
 end
 assert(actual==expected and longest>0,"Parallel writing omitted or duplicated letter edges")
+local narrow=Font.compile("ПП",.25,.5,1)
+local wide=Font.compile("ПП",.25,.5,2)
+assert(wide.height==narrow.height and math.abs(wide.width-narrow.width-1.4)<.00001,"Letter width does not stretch glyphs independently of height")
+local function glyphBounds(glyph)
+    local min,max=math.huge,-math.huge
+    for _,stroke in ipairs(glyph.strokes)do for _,p in ipairs(stroke)do min=math.min(min,p[1]);max=math.max(max,p[1])end end
+    return min,max
+end
+local leftA,rightA=glyphBounds(narrow.glyphs[1]);local leftB,rightB=glyphBounds(wide.glyphs[1])
+local nextA=glyphBounds(narrow.glyphs[2]);local nextB=glyphBounds(wide.glyphs[2])
+assert(math.abs((rightB-leftB)-2*(rightA-leftA))<.00001 and math.abs((nextA-rightA)-(nextB-rightB))<.00001,"Letter width changed the selected inter-letter spacing")
+for i,stroke in ipairs(narrow.glyphs[1].strokes)do for j,p in ipairs(stroke)do assert(p[2]==wide.glyphs[1].strokes[i][j][2],"Letter width changed vertical stroke coordinates")end end
 assert(tabs["Sparker Text"],"Sparker Text tab is missing")
 local initialFrame=root.CFrame
 mockSparkerHouseRules={outsideAttempts=0,fullAttempts=0,accepted=0}
@@ -68,6 +80,21 @@ a=replay();fireFrame(.05);local slow=(point()-a).Magnitude
 controls["Sparker writing speed"]:SetValue(120)
 a=replay();fireFrame(.05);local fast=(point()-a).Magnitude
 assert(math.abs(slow-3)<.001 and math.abs(fast-6)<.001,"Writing speed does not control actual distance per second")
+local speedRecord=Config.controls["Sparker Text/Writing/AddSlider/Sparker writing speed"]
+assert(speedRecord and speedRecord.spec.Min==20 and speedRecord.spec.Max==1000,"Writing speed slider is not 20 to 1000")
+controls["Sparker writing speed"]:SetValue(20);a=replay();fireFrame(.05)
+assert(math.abs((point()-a).Magnitude-1)<.001,"Minimum writing speed is incorrect")
+controls["Sparker writing speed"]:SetValue(1000);a=replay();fireFrame(.005)
+assert(math.abs((point()-a).Magnitude-5)<.001,"Maximum writing speed is incorrectly capped")
+assert(ctx.followMaxLinearVelocity>=1000,"Physical follower still has the old low speed cap")
+for _,entry in ipairs(ctx.toys)do assert(toyRoot(entry.toy):FindFirstChild("AirflowFunPosition").MaxVelocity>=1000,"Writer constraint still has the old low speed cap")end
+controls["Sparker letter width"]:SetValue(1);a=replay()
+controls["Sparker letter width"]:SetValue(2);b=replay()
+assert(math.abs((b.X-root.Position.X)-2*(a.X-root.Position.X))<.001 and math.abs(b.Y-a.Y)<.001,"Live width does not stretch letters horizontally while preserving height")
+local widthRecord=Config.controls["Sparker Text/Writing/AddSlider/Sparker letter width"]
+assert(widthRecord and widthRecord.value==2,"Letter width is not saved in configurations")
+assert(spawnCalls==spawnBefore,"Changing speed/letter width respawned the writers")
+controls["Sparker letter width"]:SetValue(1);controls["Sparker writing speed"]:SetValue(120)
 controls["Sparker letter size"]:SetValue(24);controls["Sparker height"]:SetValue(40)
 a=replay();assert(math.abs(a.Y-root.Position.Y-40)<.001,"Multiline/size placement does not keep the bottom of text above the player")
 controls["Sparker text"]:SetValue("Hello\nПривет, Ёж!")
@@ -149,6 +176,59 @@ capacity.Parent=nil;usedPoints.Parent=nil
 controls["Sparker writers"]:SetValue(29);controls["Retry Sparker Text"]:Click();pump(800)
 assert(ctx.enabled and #ctx.toys==29 and inPlot.Value,"Empty house could not fit 29 writers without normal inventory counters")
 assert(15+#ctx.toys*20==595 and mockSparkerHouseRules.fullAttempts==0,"House capacity exceeded 600 points")
+-- Large house-built text must survive crossing the plot boundary, including
+-- stale PartOwner labels and independently simulated native pieces.
+local assemblies={}
+local function checkHolds()
+    for _,entry in ipairs(ctx.toys)do for _,piece in ipairs(entry.toy:GetDescendants())do if piece:IsA("BasePart")then
+        local ap=piece:FindFirstChildWhichIsA("AlignPosition")
+        local ao=piece:FindFirstChildWhichIsA("AlignOrientation")
+        local gravity=piece:FindFirstChild("FunalitySparkerHoldVectorForce")
+        assert(ap and ap.Enabled and ap.RigidityEnabled and ao and ao.Enabled and gravity and gravity.Enabled,"A sparkler assembly lost its active hold")
+        assert(math.abs(gravity.Force.Y-piece.AssemblyMass*world.Gravity)<.001 and not piece.Anchored and not piece.CanCollide,"Assembly holding lost gravity compensation or used anchoring/collisions")
+        if ctx:ownsPhysics(piece)then
+            local goal=ap.Attachment1.Parent.CFrame*ap.Attachment1.CFrame
+            assert((piece.CFrame*ap.Attachment0.CFrame).Position and((piece.CFrame*ap.Attachment0.CFrame).Position-goal.Position).Magnitude<.001,"An owned sparkler assembly fell apart from its target")
+        end
+    end end end
+end
+fireFrame(.05)
+for _,entry in ipairs(ctx.toys)do for _,piece in ipairs(entry.toy:GetDescendants())do if piece:IsA("BasePart")then table.insert(assemblies,piece)end end end
+assert(#assemblies==58,"Independent native sparkler assemblies were not included")
+checkHolds()
+local nativeOwnership=RuntimeEnvironment.isnetworkowner
+RuntimeEnvironment.isnetworkowner=function(piece)return not piece.OwnerDenied and piece.ReceiveAge==0 end
+local beforeBoundarySpawns=spawnCalls
+root.CFrame=world.SpawnLocation.CFrame*CFrame.new(0,5,0);updatePlotLocation()
+local outsideFrame=root.CFrame
+local requests={}
+for _,piece in ipairs(assemblies)do
+    local stale=Instance.new("StringValue",piece);stale.Name="PartOwner";stale.Value=player.Name
+    piece.ReceiveAge=.4;piece.OwnerDenied=true;requests[piece]=piece.OwnerRequests or 0
+end
+for frame=1,150 do fireFrame(.05);pump(1);checkHolds()end
+local requested=0
+for piece,before in pairs(requests)do
+    assert((piece.OwnerRequests or 0)>before,"Ownership recovery starved an assembly in the large text")
+    requested+=(piece.OwnerRequests or 0)-before
+    piece.OwnerDenied=false
+end
+assert(requested<=184 and requested>58,"Ownership renewal floods requests or does not maintain a fair recovery queue")
+assert(ctx.enabled and #ctx.toys==29 and spawnCalls==beforeBoundarySpawns and(root.Position-outsideFrame.Position).Magnitude<.001,"Boundary ownership loss stopped/rebuilt text or teleported the player")
+for frame=1,100 do fireFrame(.05);pump(1);checkHolds()end
+for _,piece in ipairs(assemblies)do assert(piece.ReceiveAge==0,"A boundary assembly did not regain real physics ownership")end
+-- A surviving toy with a missing hold is repaired in place without a house trip.
+local first=ctx.toys[1].toy
+first:FindFirstChild("AirflowFunPosition",true):Destroy()
+fireFrame(.05);pump(30);fireFrame(.05);checkHolds()
+assert(first.Parent and #ctx.toys==29 and spawnCalls==beforeBoundarySpawns and(root.Position-outsideFrame.Position).Magnitude<.001,"Repair of a surviving sparkler respawned it or moved the player")
+local late=Instance.new("Part");late.Name="LateSparklerCap";late.AssemblyMass=3
+local physical=toyRoot(first);local offset=CFrame.new(0,2,1)
+late.CFrame=physical.CFrame*offset;late.Parent=first
+for i=1,10 do fireFrame(.05)end
+checkHolds()
+assert((late.Position-(physical.CFrame*offset).Position).Magnitude<.001,"Late sparkler piece lost its captured relative pose")
+RuntimeEnvironment.isnetworkowner=nativeOwnership
 disable("Sparker Text")
 capacity.Parent=player;usedPoints.Parent=player;capacity.Value=1000
 local occupied={}
@@ -191,5 +271,5 @@ assert(root.Anchored==nativeAnchored and mockSparkerHouseRules.outsideAttempts==
 mockSparkerHouseRules=nil
 root.CFrame=initialFrame;updatePlotLocation()
 controls["Sparker text"]:SetValue("привет");controls["Sparker writing speed"]:SetValue(90);controls["Sparker letter size"]:SetValue(12);controls["Sparker height"]:SetValue(28)
-print("PASS: Sparker Text English/Russian strokes, independent continuous closed loops, staggered spare writers, no pause/one-pass controls, strict house-only build/repair, 600-point budget, twelve writers with 40 free outside points, 29 without normal counters, full-house preflight, server refusal/Retry, freeze cleanup, live settings/targets, trails and configs.")
+print("PASS: Sparker Text English/Russian strokes, independent continuous closed loops, staggered spare writers, no pause/one-pass controls, strict house-only build/repair, 600-point budget, twelve writers with 40 free outside points, 29 without normal counters, full-house preflight, server refusal/Retry, freeze cleanup, 20-1000 speed, independent width, 29-writer boundary recovery across 58 native assemblies, stale ownership labels, bounded fair renewal, in-place/late-part holding, live targets, trails and configs.")
 end

@@ -6,9 +6,9 @@ local main=tab:AddSection({Name="Sparker Text",Position="left"})
 local placement=tab:AddSection({Name="Target and placement",Position="left"})
 local settings=tab:AddSection({Name="Writing",Position="right"})
 local appearance=tab:AddSection({Name="Extra local trail",Position="right"})
-local ctx=Rig.new("Sparker Text",main);ctx.followOwnedSlots=true;ctx.keepPositionConstraints=true;ctx.needsPlot=true
+local ctx=Rig.new("Sparker Text",main);ctx.followOwnedSlots=true;ctx.keepPositionConstraints=true;ctx.needsPlot=true;ctx.followMaxLinearVelocity=1000
 local text="привет"
-local size,speed,height=12,90,28
+local size,speed,height,letterWidth=12,90,28,1
 local spacing,lineGap,penLift=.25,.5,.5
 local wanted=4
 local offsetX,offsetZ,yaw,tilt=0,0,0,0
@@ -16,11 +16,12 @@ local mode,selected="Follow me","None"
 local enhanced=false
 local trailWidth,trailLifetime,trailColor=.2,4,Color3.fromRGB(100,255,220)
 local styleVersion=0
-local layout=Font.compile(text,spacing,lineGap)
+local layout=Font.compile(text,spacing,lineGap,letterWidth)
 local slots,routes={},{}
 local travel=0
 local anchor,frozenAnchor,homeState
-local tokens,cursor,labelTime=0,0,0
+local labelTime=0
+-- SPARKER_HOLD
 local textBox,modeControl,playerControl
 local progress=main:AddLabel("Ready to write")
 local capacityLabel=main:AddLabel("House: 600 points, 15 reserved; sparkler: 20 points")
@@ -97,7 +98,7 @@ local function restart()
     end
 end
 local function replan(nextLayout)
-    layout=nextLayout or Font.compile(text,spacing,lineGap)
+    layout=nextLayout or Font.compile(text,spacing,lineGap,letterWidth)
     routes=Font.routes(layout,math.max(1,#slots),penLift)
     restart();describe()
 end
@@ -149,6 +150,14 @@ local function scanTrails(slot)
         end
     end
     slot.scanTime=0
+end
+local attach=ctx.attach
+function ctx:attach(slot,...)
+    holding:release(slot,true)
+    attach(self,slot,...)
+    slot.nativeAlignment=slot.attachment.CFrame
+    holding:bind(slot)
+    self:followSlots(holding.parts,0)
 end
 local function style(slot)
     if slot.extra then
@@ -206,13 +215,12 @@ local function update(dt)
             slot.extra.Enabled=enhanced and draw
         end
     end
-    ctx:followSlots(slots,dt)
-    tokens=math.min(2,tokens+dt*9)
-    while tokens>=1 and #slots>0 do cursor=cursor%#slots+1;local slot=slots[cursor];if slot.controlled and slot.controlled.Parent then askOwner(slot.controlled,true)end;tokens-=1 end
+    local repairs=holding:update(dt)
     if ctx.ready then
         for _,slot in ipairs(slots)do
             if not slot.building and(not slot.toy or not slot.toy.Parent or not slot.controlled or not slot.controlled.Parent or not slot.attachment or not slot.attachment.Parent or not slot.position or not slot.position.Parent or not slot.orientation or not slot.orientation.Parent)then ctx:repairSlot(slot);break end
         end
+        for slot in pairs(repairs)do ctx:repairSlot(slot)end
     end
     labelTime+=dt
     if ctx.ready and labelTime>=.25 then
@@ -224,7 +232,8 @@ local function update(dt)
 end
 ctx.onStop=function()
     unfreezeSpawnRoot();restoreHome();ctx.ready=false;ctx.suspended=false;lastSpawnAt=nil
-    table.clear(slots);table.clear(routes);anchor=nil;tokens=0;cursor=0;travel=0
+    table.clear(holding.parts);table.clear(holding.poses);holding.tokens=0;holding.cursor=1;holding.clock=0
+    table.clear(slots);table.clear(routes);anchor=nil;travel=0
 end
 ctx:bindToggle(main,function(gen)
     if mode=="Follow player"then assert(rootForMode(),"Choose a player with a spawned character before building.")end
@@ -236,7 +245,7 @@ ctx:bindToggle(main,function(gen)
     local root=characterRoot();assert(root,"Character is unavailable.")
     ctx.suspended=true;freezeSpawnRoot()
     local count=fitHouseWriters()
-    for i=1,count do table.insert(slots,{part=newRigTarget(ctx,"FunalitySparkerText "..i),building=true})end
+    for i=1,count do table.insert(slots,{index=i,part=newRigTarget(ctx,"FunalitySparkerText "..i),building=true})end
     replan();update(0);ctx:step(RunService.PreSimulation,update)
     for i,slot in ipairs(slots)do
         ctx:statusText("building writer "..i.."/"..count);ctx:attach(slot,"FireworkSparkler",gen,align);slot.building=false
@@ -246,7 +255,7 @@ ctx:bindToggle(main,function(gen)
 end)
 textBox=main:AddTextbox({Name="Sparker text",Default=text,Placeholder="English / Russian text",Finished=true,Callback=function(v)
     if v==text then return end
-    local ok,result=pcall(Font.compile,tostring(v),spacing,lineGap)
+    local ok,result=pcall(Font.compile,tostring(v),spacing,lineGap,letterWidth)
     if not ok then notify("Sparker Text",tostring(result));if textBox then textBox:SetValue(text)end;return end
     text=tostring(v);replan(result)
 end})
@@ -278,7 +287,8 @@ Config:registerExtra("sparker-text-target",{
     set=function(v)selected=v.player;refreshPlayers()end,
 })
 sectionSlider(settings,"Sparker letter size",2,40,12,function(v)size=v;describe()end,1)
-sectionSlider(settings,"Sparker writing speed",5,250,90,function(v)speed=v end)
+sectionSlider(settings,"Sparker letter width",.25,4,1,function(v)letterWidth=v;replan()end,2)
+sectionSlider(settings,"Sparker writing speed",20,1000,90,function(v)speed=v end)
 sectionSlider(settings,"Sparker writers",1,29,4,function(v)
     v=math.floor(v);if v~=wanted then wanted=v;if ctx.enabled then notify("Sparker Text","Use Retry Sparker Text to change the writer count.")end end
 end)
@@ -301,7 +311,7 @@ end})
 sectionSlider(appearance,"Sparker local trail width",.05,1,.2,function(v)trailWidth=v;styleVersion+=1 end,2)
 sectionSlider(appearance,"Sparker local trail lifetime",.2,15,4,function(v)trailLifetime=v;styleVersion+=1 end,1)
 appearance:AddColorPicker({Name="Sparker local trail color",Default=trailColor,Callback=function(v)trailColor=v;styleVersion+=1 end})
-main:AddParagraph({Name="Sparker instructions",Content="English/Russian letters (block capitals, including Yo and Short I), digits, punctuation, spaces and newlines; maximum 120 characters and six lines. Real sparklers follow vector letter strokes. Build claims/enters a house and creates all writers there, including replacements. House capacity is 600 points with 15 reserved; each sparkler costs 20, so an otherwise empty house fits 29. Existing house toys reduce the available count. Normal outside inventory counters are not used. The character stays still during building; movement is restored afterward. Text, speed, size and placement update live. Every writer follows its own continuous closed loop without waiting for other writers. Spare writers repeat glyph routes at staggered phases. Replay resets the drawing phases. Frozen locks the origin while writing continues. Missing players hold the last origin and resume following when their character returns. Other movement rigs stop for the build."})
+main:AddParagraph({Name="Sparker instructions",Content="English/Russian letters (block capitals, including Yo and Short I), digits, punctuation, spaces and newlines; maximum 120 characters and six lines. Real sparklers follow vector letter strokes. Build claims/enters a house and creates all writers there, including replacements. House capacity is 600 points with 15 reserved; each sparkler costs 20, so an otherwise empty house fits 29. Existing house toys reduce the available count. Normal outside inventory counters are not used. The character stays still during building; movement is restored afterward. Text, speed (20-1000), size, horizontal letter width and placement update live. Width keeps letter height and inter-letter spacing unchanged. Every writer follows its own continuous closed loop without waiting for other writers. Spare writers repeat glyph routes at staggered phases. Replay resets the drawing phases. Frozen locks the origin while writing continues. Missing players hold the last origin and resume following when their character returns. Other movement rigs stop for the build."})
 appearance:AddParagraph({Name="Trail visibility",Content="The physical sparklers and their native game effects are used by default. Other clients use the game's own trail lifetime/color and physics replication; this script cannot extend their trails. The optional ribbon and its width/color/lifetime settings are visible only to you. Pen lifts move behind the letter plane; native trails are also locally paused during travel to avoid connecting strokes."})
 describe()
 end
