@@ -209,11 +209,11 @@ end
 for frame=1,150 do fireFrame(.05);pump(1);checkHolds()end
 local requested=0
 for piece,before in pairs(requests)do
-    assert((piece.OwnerRequests or 0)>before,"Ownership recovery starved an assembly in the large text")
+    assert((piece.OwnerRequests or 0)==before,"Animation attempted to grab a secondary/rejected assembly")
     requested+=(piece.OwnerRequests or 0)-before
-    piece.OwnerDenied=false
+    piece.OwnerDenied=false;piece.ReceiveAge=0
 end
-assert(requested<=184 and requested>58,"Ownership renewal floods requests or does not maintain a fair recovery queue")
+assert(requested==0,"Animation sent forbidden ownership grab requests")
 assert(ctx.enabled and #ctx.toys==29 and spawnCalls==beforeBoundarySpawns and(root.Position-outsideFrame.Position).Magnitude<.001,"Boundary ownership loss stopped/rebuilt text or teleported the player")
 for frame=1,100 do fireFrame(.05);pump(1);checkHolds()end
 for _,piece in ipairs(assemblies)do assert(piece.ReceiveAge==0,"A boundary assembly did not regain real physics ownership")end
@@ -271,5 +271,5 @@ assert(root.Anchored==nativeAnchored and mockSparkerHouseRules.outsideAttempts==
 mockSparkerHouseRules=nil
 root.CFrame=initialFrame;updatePlotLocation()
 controls["Sparker text"]:SetValue("привет");controls["Sparker writing speed"]:SetValue(90);controls["Sparker letter size"]:SetValue(12);controls["Sparker height"]:SetValue(28)
-print("PASS: Sparker Text English/Russian strokes, independent continuous closed loops, staggered spare writers, no pause/one-pass controls, strict house-only build/repair, 600-point budget, twelve writers with 40 free outside points, 29 without normal counters, full-house preflight, server refusal/Retry, freeze cleanup, 20-1000 speed, independent width, 29-writer boundary recovery across 58 native assemblies, stale ownership labels, bounded fair renewal, in-place/late-part holding, live targets, trails and configs.")
+print("PASS: Sparker Text English/Russian strokes, independent continuous closed loops, staggered spare writers, no pause/one-pass controls, strict house-only build/repair, 600-point budget, twelve writers with 40 free outside points, 29 without normal counters, full-house preflight, server refusal/Retry, freeze cleanup, 20-1000 speed, independent width, 29-writer boundary recovery across 58 native assemblies, stale ownership labels, zero animation grab remotes, in-place/late-part holding, live targets, trails and configs.")
 end

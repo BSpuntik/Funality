@@ -14261,7 +14261,10 @@ end
 function ctx:claim(part,gen)
     local deadline=os.clock()+3
     repeat
-        self:check(gen);askOwner(part,true)
+        self:check(gen)
+        if self:ownsPhysics(part)then return end
+        local root=characterRoot()
+        if root and (root.Position-part.Position).Magnitude<=30 then askOwner(part,false)end
         if self:ownsPhysics(part)then return end
         task.wait(.15)
     until os.clock()>deadline or not part.Parent
@@ -14346,20 +14349,8 @@ function holding:update(dt)
             if not ctx:ownsPhysics(hold.controlled)then lost+=1 end
         end
     end
-    -- Lost assemblies take priority, but the queue stays fair during sustained
-    -- denial. Avoid one remote per part per render frame for large texts.
-    self.tokens=math.min(4,self.tokens+dt*(lost>0 and 24 or 12))
-    while self.tokens>=1 and #self.parts>0 do
-        local selected
-        for _,hold in ipairs(self.parts)do
-            if hold.controlled.Parent and not ctx:ownsPhysics(hold.controlled)and self.clock-hold.lastRequest>=.15 and(not selected or hold.lastRequest<selected.lastRequest)then selected=hold end
-        end
-        if not selected then
-            self.cursor=(self.cursor-1)%#self.parts+1;selected=self.parts[self.cursor];self.cursor+=1
-        end
-        if selected.controlled.Parent then askOwner(selected.controlled,true);selected.lastRequest=self.clock end
-        self.tokens-=1
-    end
+    -- Do not issue grab remotes during animation. Secondary native pieces
+    -- are not grabbable toys; forcing their ownership triggers game releases.
     ctx:followSlots(self.parts,dt)
     for _,slot in ipairs(slots)do
         if not slot.building and slot.toy and slot.toy.Parent and slot.controlled and slot.controlled.Parent and self.clock>=(slot.nextAssemblyScan or 0)then
